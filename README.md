@@ -91,9 +91,10 @@ the editor overrides these with its detected address through environment variabl
   **Test pulse** starts immediately and tests connected devices regardless of
   track purposes; controller rumble must be enabled in Controller options.
 
-Rumble uses Windows XInput. LED sync supports Machenike G5 Pro USB PC-mode vendor
-interfaces (`2345:E00B`); it does not provide generic RGB support for all XInput
-controllers. The active LED transport uses per-device lighting commands only.
+Rumble uses Windows XInput. LED sync supports Machenike G5 Pro wired USB PC-mode
+(`2345:E00B`) and its 2.4 GHz dongle (`2345:E02F`) vendor interfaces; it does not
+provide generic RGB support for all XInput controllers. The active LED transport
+uses per-device lighting commands only.
 Vendor DLLs, firmware, audio files, and device identities are not included.
 
 Phone vibration requires browser support and opting in on each device. Browser

@@ -1,4 +1,4 @@
-"""USB LED acknowledgements never block the controller motor loop."""
+"""USB/dongle LED acknowledgements never block the controller motor loop."""
 import threading
 import time
 

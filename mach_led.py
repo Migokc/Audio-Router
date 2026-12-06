@@ -1,4 +1,4 @@
-"""Per-device G5 Pro lighting transport, using only commands 4A/4B/4C.
+"""Per-device G5 Pro USB/dongle lighting, using only commands 4A/4B/4C.
 
 Framing and field offsets are taken from the hash-verified MachenikePad.dll:
 b600 (frame), f990 (read), 62f0/6430 (color/properties). No profile-save commands.
@@ -15,6 +15,7 @@ import uuid
 import hid
 
 VID, PID = 0x2345, 0xe00b
+SUPPORTED_PIDS = (PID, 0xe02f)  # wired controller, 2.4 GHz receiver
 
 
 def container_id(path):
@@ -41,7 +42,7 @@ def container_id(path):
 def enumerate_lighting(enumerate_devices=None, get_container=None):
     enumerate_devices = enumerate_devices or hid.enumerate
     get_container = get_container or container_id
-    devices = enumerate_devices(VID, PID)
+    devices = [device for product in SUPPORTED_PIDS for device in enumerate_devices(VID, product)]
     slots = {}
     for device in devices:
         path = device['path']
@@ -88,10 +89,30 @@ class HidLightingDriver:
         if self.device.write(lighting_frame(command, payload)) <= 0:
             raise OSError('Controller LED write failed.')
         deadline = time.monotonic() + 0.3
+        assembled, expected, next_part = None, 0, 1
         while time.monotonic() < deadline:
             response = bytes(self.device.read(64, 30))
-            if len(response) >= 4 and response[0] == 4 and response[2] == command:
+            if len(response) < 5 or response[0] != 4 or response[2] != command:
+                continue
+            end = response[1]
+            if end < 4 or end >= len(response) or response[end] != 1:
+                continue
+            response = response[:end + 1]  # HID reports include zero padding.
+            if command != 0x4a:
                 return response
+            count, part = response[3:5]
+            if not 1 <= count <= 16 or not 1 <= part <= count or end < 5:
+                continue
+            if part == 1:
+                assembled, expected, next_part = bytearray(response[:end]), count, 2
+            elif assembled is not None and count == expected and part == next_part:
+                assembled.extend(response[5:end])
+                next_part += 1
+            else:
+                continue
+            if part == expected:
+                assembled.append(1)
+                return bytes(assembled)
         raise OSError('Controller did not acknowledge the LED command.')
 
     def read(self):
@@ -127,7 +148,7 @@ class HidLightingDriver:
 
 
 class LightingConnections:
-    """Refresh USB interfaces without letting one failed device stop the others."""
+    """Refresh supported interfaces without letting one failure stop the others."""
     def __init__(self, backup_path, discover=None, create=None):
         self.backup_path = backup_path
         self.discover = discover or enumerate_lighting
