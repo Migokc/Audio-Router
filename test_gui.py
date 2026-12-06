@@ -40,6 +40,7 @@ class RoomGuiTest(unittest.TestCase):
                 try:
                     app.test_until = 13
                     app.last_device_refresh = 10
+                    app.last_tick = 10
                     app.device_catalog.devices = [{'id': 'controller:0', 'kind': 'controller'}]
                     with patch('editor.time.monotonic', return_value=10):
                         app.tick_audio()
