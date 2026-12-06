@@ -28,6 +28,11 @@ class FakeLight:
 
 
 class ControllerTests(unittest.TestCase):
+    def test_threshold_gates_input_before_strength_is_applied(self):
+        config = {**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'gain': 0.5, 'threshold': 0.5}
+        metrics = {'playing': True, 'rumble_left': 0.8, 'rumble_right': 0.04}
+        self.assertEqual(motor_levels(metrics, config), (0.4, 0.02))
+
     def test_color_endpoints_and_led_only_mode_leave_rumble_untouched(self):
         rumble, light = FakeRumble(), FakeLight()
         output = ControllerOutput(rumble, light)

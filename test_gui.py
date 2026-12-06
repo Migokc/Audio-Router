@@ -30,6 +30,24 @@ class DropOverlayTest(unittest.TestCase):
 
 
 class RoomGuiTest(unittest.TestCase):
+    def test_test_pulse_starts_with_rumble_on_the_first_frame(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom()
+                app.withdraw()
+                try:
+                    app.test_until = 13
+                    app.last_device_refresh = 10
+                    app.device_catalog.devices = [{'id': 'controller:0', 'kind': 'controller'}]
+                    with patch('editor.time.monotonic', return_value=10):
+                        app.tick_audio()
+                    metrics = json.loads(editor.AUDIO_FILE.read_text())
+                    self.assertGreater(metrics['devices']['controller:0']['rumble_left'], 0.5)
+                finally:
+                    app.close()
+
     def test_controller_sets_move_members_and_survive_shared_mode_and_reload(self):
         with TemporaryDirectory() as directory:
             state_path = Path(directory) / 'settings.json'

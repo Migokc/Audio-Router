@@ -1,4 +1,5 @@
 import unittest
+import threading
 from audio_features import SignalDelay
 from device_routing import route_device
 from controller_support import ControllerFleet, DEFAULT_CONTROLLER, validate_config, controller_reactive
@@ -17,6 +18,27 @@ def reading(volume=0.503, targets=None, purposes=None, colors=None):
 
 
 class DeviceRoutingTests(unittest.TestCase):
+    def test_both_motors_are_updated_before_waiting_for_any_led(self):
+        entered, release = threading.Event(), threading.Event()
+        class SlowLight(FakeLight):
+            def set_color(self, color):
+                entered.set()
+                release.wait(2)
+        rumble = FakeRumble()
+        fleet = ControllerFleet(rumble, {0: SlowLight(), 1: FakeLight()})
+        packet = dict(config={**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'led_enabled': True, 'gain': 1, 'threshold': 0},
+            metrics={'playing': False}, low='#000000', high='#ffffff', amount=1,
+            device_metrics={f'controller:{i}': {'playing': True, 'rumble_assigned': True, 'color_assigned': True, 'rumble_left': 0.5} for i in (0, 1)})
+        worker = threading.Thread(target=fleet.update, args=(packet, 1))
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            self.assertIn((1, 0.5, 0), rumble.calls)
+        finally:
+            release.set()
+            worker.join(2)
+            fleet.close()
+
     def test_disconnected_led_does_not_stop_the_other_controller(self):
         class DisconnectedLight(FakeLight):
             def set_color(self, color):
