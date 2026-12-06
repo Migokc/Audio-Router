@@ -7,7 +7,7 @@ Supports pause/resume, per-track file offsets, and a shared file timeline.
 Requirements:
     pip install sounddevice soundfile numpy pydub tkinterdnd2
     pip install PyAudioWPatch  # Windows speaker loopback for Realtime
-    FFmpeg must also be installed for MP3 support:
+    Pinned SoundFile builds decode MP3 directly. Only older builds need FFmpeg:
       macOS:   brew install ffmpeg
       Linux:   sudo apt install ffmpeg
       Windows: https://ffmpeg.org/download.html  (add to PATH)
@@ -122,7 +122,7 @@ class Player:
             self._seek_revision += 1
             return
         ext = filepath.rsplit(".", 1)[-1].lower()
-        if ext == "mp3":
+        if ext == "mp3" and 'MP3' not in sf.available_formats():
             if not _PYDUB_OK:
                 raise RuntimeError(
                     "pydub is not installed. Run: pip install pydub\n"

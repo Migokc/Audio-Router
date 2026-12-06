@@ -4,7 +4,6 @@ import math
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import time
 import tkinter as tk
@@ -21,11 +20,11 @@ from controller_support import ControllerBridge, DEFAULT_CONTROLLER, validate_co
 from controller_groups import ControllerGroups
 from device_routing import ConnectedDevices, route_device
 from color_tools import mix_color
+from app_runtime import DATA_DIR, RESOURCE_DIR, initialize_data, detect_network, node_executable, server_environment, instance_id
 
-DIRECTORY = Path(__file__).resolve().parent
+DIRECTORY = DATA_DIR
 STATE_FILE = DIRECTORY / 'website-state.json'
 AUDIO_FILE = DIRECTORY / '.audio-state.json'
-SITE_URL = 'http://192.168.0.243:8000/'
 DEFAULTS = {'mode': 'volume', 'haptics': 'bass', 'sensitivity': 1.5, 'threshold': 0.45, 'signal_offset_ms': 0, 'color_min': 0.0, 'color_max': 1.0}
 
 
@@ -94,6 +93,14 @@ class AudioRoom(player.App):
         self.last_metrics = None
         self.starting = False
         self.check_attempts = 0
+        self.server_process = None
+        self.network_error = ''
+        try:
+            self.network_host, self.network_subnet = detect_network()
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            self.network_host, self.network_subnet = '127.0.0.1', '127.0.0.1/32'
+            self.network_error = str(error)
+        self.site_url = f'http://{self.network_host}:8000/'
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         super().__init__()
         self.ready = True
@@ -182,9 +189,10 @@ class AudioRoom(player.App):
             self.meters[name] = (meter, bar)
         actions = tk.Frame(monitor, bg=p.PANEL)
         actions.pack(fill='x', pady=(6, 0))
-        self.button(actions, 'Open room', p.PLAY_CLR, lambda: webbrowser.open(SITE_URL)).pack(side='left', padx=(0, 8))
+        self.button(actions, 'Open room', p.PLAY_CLR, lambda: webbrowser.open(self.site_url)).pack(side='left', padx=(0, 8))
         self.button(actions, 'Test pulse', p.SEEK_CLR, self.test_pulse).pack(side='left')
-        tk.Label(monitor, text=SITE_URL, bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S).pack(anchor='w', pady=(10, 0))
+        self.site_url_label = tk.StringVar(value=self.site_url)
+        tk.Label(monitor, textvariable=self.site_url_label, bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S).pack(anchor='w', pady=(10, 0))
         self.status = tk.StringVar(value='Connecting…')
         tk.Label(panel, textvariable=self.status, bg=p.PANEL, fg=p.PLAY_CLR, font=p.FONT_S, anchor='w').grid(row=2, column=0, columnspan=3, sticky='ew', pady=(12, 0))
         tk.Label(panel, text='Audio plays on routed speakers. Phones follow the signal. Tap Enable vibration on each supported phone.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, anchor='w').grid(row=3, column=0, columnspan=3, sticky='ew', pady=(4, 0))
@@ -222,7 +230,7 @@ class AudioRoom(player.App):
         self.label(slot, 'MOTOR METER CONTROLLER').pack(side='left')
         ttk.Combobox(slot, textvariable=self.rumble_slot, values=['1', '2', '3', '4'], state='readonly', width=5, font=p.FONT_B).pack(side='left', padx=10)
         self.button(self.controller_footer, 'Connect / reconnect', p.SEEK_CLR, self.reconnect_controller).pack(anchor='w', pady=(10, 8))
-        tk.Label(self.controller_footer, text='At: chooses destinations. Unassigned controllers use shared defaults.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, wraplength=500, justify='left').pack(anchor='w')
+        tk.Label(self.controller_footer, text='For: Rumble enables track input. At: chooses destinations.\nThreshold measures input before Strength. Unassigned controllers use shared defaults.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, wraplength=500, justify='left').pack(anchor='w')
         details = tk.Frame(frame, bg=p.PANEL, padx=35)
         details.grid(row=1, column=2, rowspan=5, sticky='nw')
         tk.Label(details, text='WEBSITE / SHARED COLOR RANGE', bg=p.PANEL, fg=p.TEXT, font=p.FONT_H).pack(anchor='w')
@@ -367,7 +375,8 @@ class AudioRoom(player.App):
 
     def test_pulse(self):
         self.test_until = time.monotonic() + 3
-        self.status.set('TEST PULSE  /  Three seconds of visual + phone pulses; no sound')
+        detail = 'visual + controller/phone pulses' if self.rumble_enabled.get() else 'visual + phone pulses; controller rumble is off'
+        self.status.set(f'TEST PULSE  /  Three seconds of {detail}; no sound')
 
     def _stop_all(self):
         self.test_until = 0
@@ -396,7 +405,9 @@ class AudioRoom(player.App):
         for row in self.tracks:
             row._player.signal_offset_ms = offset
         if now < self.test_until:
-            pulse = max(0.0, math.sin((self.test_until - now + min(0, offset) / 1000) * math.pi * 4)) ** 2
+            # Start the diagnostic immediately; positive outgoing offsets still
+            # delay its complete packet below. There is no file to look ahead in.
+            pulse = 1.0 if (3 - (self.test_until - now)) % 0.5 < 0.125 else 0.0
             metrics = {'volume': pulse, 'bass': pulse, 'playing': True, 'tracks': 0, 'rumble_left': pulse, 'rumble_right': pulse * 0.05}
             metrics['devices'] = {device['id']: {**metrics, 'color_assigned': True, 'rumble_assigned': True} for device in self.device_catalog.devices}
         metrics = self.signal_delay.apply(metrics, offset, now)
@@ -435,20 +446,40 @@ class AudioRoom(player.App):
             self.status.set(f'Could not publish audio: {error}')
         self.after(50, self.tick_audio)
 
-    def ensure_server(self):
-        try:
-            with self.opener.open(SITE_URL + 'state', timeout=0.3) as response:
-                json.load(response)
+    def advance_server_port(self):
+        port = int(self.site_url.rsplit(':', 1)[1].rstrip('/')) + 1
+        if port > 8010:
+            self.status.set('Website ports 8000-8010 are in use. Close another Audio Router instance.')
             return
-        except (OSError, ValueError):
+        self.site_url = f'http://{self.network_host}:{port}/'
+        self.site_url_label.set(self.site_url)
+        self.after(10, self.ensure_server)
+
+    def ensure_server(self):
+        if self.network_error:
+            self.status.set(self.network_error)
+            return
+        try:
+            with self.opener.open(self.site_url + 'health', timeout=0.3) as response:
+                health = json.load(response)
+            if health.get('instance') != instance_id(STATE_FILE.parent):
+                if self.starting:
+                    raise OSError('Another app is using the website port.')
+                self.advance_server_port()
+                return
+            return
+        except (OSError, ValueError) as error:
+            if isinstance(error, urllib.error.HTTPError) and not self.starting:
+                self.advance_server_port()
+                return
             if not self.starting:
-                node = shutil.which('node')
-                if not node:
-                    self.status.set('Node.js is required to start the website server.')
-                    return
                 try:
+                    node = node_executable(STATE_FILE.parent)
+                    port = int(self.site_url.rsplit(':', 1)[1].rstrip('/'))
                     with (DIRECTORY / 'server.log').open('a', encoding='utf-8') as output, (DIRECTORY / 'server-error.log').open('a', encoding='utf-8') as errors:
-                        process = subprocess.Popen([node, str(DIRECTORY / 'server.mjs')], cwd=DIRECTORY, stdout=output, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                        process = subprocess.Popen([str(node), str(RESOURCE_DIR / 'server.mjs')], cwd=STATE_FILE.parent, stdout=output, stderr=errors,
+                            env=server_environment(STATE_FILE.parent, self.network_host, self.network_subnet, port), creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                    self.server_process = process
                     (DIRECTORY / '.server.pid').write_text(str(process.pid), encoding='utf-8')
                     self.starting = True
                 except OSError as error:
@@ -466,12 +497,22 @@ class AudioRoom(player.App):
             self.apply()
         self._stop_all()
         self.controller_bridge.close()
+        if self.server_process is not None:
+            self.server_process.terminate()
+            try:
+                self.server_process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.server_process.kill()
+                self.server_process.wait(timeout=3)
         atomic_json(STATE_FILE.parent / '.controller-devices.json', {'updated': time.time() * 1000, 'devices': []})
         atomic_json(AUDIO_FILE, {'volume': 0, 'bass': 0, 'playing': False, 'tracks': 0})
         self.destroy()
 
 
 if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
+    initialize_data()
     app = AudioRoom()
     (DIRECTORY / '.editor.pid').write_text(str(os.getpid()), encoding='utf-8')
     app.mainloop()

@@ -12,6 +12,26 @@ POWERSHELL = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/p
 
 
 class SetupTests(unittest.TestCase):
+    def test_launcher_without_a_virtual_environment_returns_a_setup_error(self):
+        with TemporaryDirectory(prefix='Audio Router launcher ') as directory:
+            project = Path(directory)
+            (project / 'Open Editor.cmd').write_bytes((ROOT / 'Open Editor.cmd').read_bytes())
+            result = subprocess.run([os.environ['COMSPEC'], '/d', '/c', 'call', 'Open Editor.cmd', '--check'],
+                cwd=project, capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((project / 'website-state.json').exists())
+
+    def test_missing_node_stops_before_creating_the_environment(self):
+        with TemporaryDirectory(prefix='Audio Router prerequisite ') as directory:
+            project = Path(directory)
+            (project / 'Setup.ps1').write_bytes((ROOT / 'Setup.ps1').read_bytes())
+            (project / 'py.cmd').write_text('@echo off\necho {"version":[3,12],"bits":64}\nexit /b 0\n')
+            environment = dict(os.environ, PATH=str(project))
+            result = subprocess.run([str(POWERSHELL), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(project / 'Setup.ps1'), '-NoLaunch'],
+                cwd=project, env=environment, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((project / '.venv').exists())
+
     def test_readme_setup_does_not_launch_when_python_is_missing(self):
         commands = re.search(r'```powershell\s*\n(.*?)\n```', (ROOT / 'README.md').read_text(), re.S)[1]
         with TemporaryDirectory(prefix='Audio Router install ') as directory:

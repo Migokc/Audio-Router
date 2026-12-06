@@ -1,15 +1,20 @@
 import http from 'node:http';
 import { BlockList, isIPv4 } from 'node:net';
-import { readFileSync, watch } from 'node:fs';
+import { readFileSync, writeFileSync, watch } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DeviceRegistry, DeviceError } from './device_registry.mjs';
 
-// Pinned to the Wi-Fi network present when this site was created.
-export const host = '192.168.0.243';
-export const port = 8000;
+// The editor supplies the host's detected LAN address and actual subnet.
+export const host = process.env.AUDIO_ROUTER_HOST || '192.168.0.243';
+export const port = Number(process.env.AUDIO_ROUTER_PORT ?? 8000);
+const subnet = process.env.AUDIO_ROUTER_SUBNET || '192.168.0.0/24';
+const [network, prefix] = subnet.split('/');
+if (!isIPv4(host) || !isIPv4(network) || !/^\d+$/.test(prefix || '') || Number(prefix) > 32 || !Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid local network configuration.');
 const allowed = new BlockList();
-allowed.addSubnet('192.168.0.0', 24, 'ipv4');
+allowed.addSubnet(network, Number(prefix), 'ipv4');
+if (!allowed.check(host, 'ipv4')) throw new Error('The host must belong to the allowed subnet.');
 
 export function isAllowed(address) {
   return isIPv4(address ?? '') && allowed.check(address, 'ipv4');
@@ -89,7 +94,7 @@ async function jsonBody(request) {
   catch { throw new DeviceError('Invalid JSON.'); }
 }
 
-export function createServer({ statePath = fileURLToPath(new URL('./website-state.json', import.meta.url)),
+export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? join(process.env.AUDIO_ROUTER_DATA_DIR, 'website-state.json') : fileURLToPath(new URL('./website-state.json', import.meta.url)),
   audioPath = join(dirname(statePath), '.audio-state.json') } = {}) {
   const assets = new Map([
     ['/', [readFileSync(new URL('./index.html', import.meta.url)), 'text/html; charset=utf-8']],
@@ -194,6 +199,11 @@ export function createServer({ statePath = fileURLToPath(new URL('./website-stat
       return;
     }
     const route = request.url;
+    if (route === '/health' && request.method === 'GET') {
+      const instance = createHash('sha256').update(dirname(statePath).replaceAll('\\', '/').toLowerCase()).digest('hex').slice(0, 24);
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ instance }));
+      return;
+    }
     if (route === '/devices' && request.method === 'GET') {
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(registry.devices()));
       return;
@@ -277,7 +287,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   });
   server.listen(port, host, () => {
-    console.log(`Hello World! is available at http://${host}:${port}`);
-    console.log('Access is limited to 192.168.0.0/24. Stop with Ctrl+C.');
+    const ready = { host, port: server.address().port, subnet };
+    if (process.env.AUDIO_ROUTER_DATA_DIR) writeFileSync(join(process.env.AUDIO_ROUTER_DATA_DIR, '.server-ready.json'), JSON.stringify(ready));
+    console.log(`Audio Router is available at http://${host}:${ready.port}`);
+    console.log(`Access is limited to ${subnet}. Stop with Ctrl+C.`);
   });
 }

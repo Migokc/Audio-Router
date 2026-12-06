@@ -143,11 +143,11 @@ class LightingDriver:
 def motor_levels(metrics, config):
     if not config['rumble_enabled'] or not metrics.get('rumble_playing', metrics.get('playing')):
         return 0.0, 0.0
-    left = max(0.0, min(1.0, metrics.get('rumble_left', 0) * config['gain']))
-    right = max(0.0, min(1.0, metrics.get('rumble_right', 0) * config['gain']))
+    left = max(0.0, min(1.0, metrics.get('rumble_left', 0)))
+    right = max(0.0, min(1.0, metrics.get('rumble_right', 0)))
     if left + right < config['threshold']:
         return 0.0, 0.0
-    return left, right
+    return left * config['gain'], right * config['gain']
 
 
 class ControllerOutput:
@@ -159,16 +159,28 @@ class ControllerOutput:
         self.rumble_active = False
         self.last_color = None
         self.last_led_time = -1
+        self.rumble_error = ''
 
     def update(self, metrics, config, low, high, amount, now):
+        levels = self.update_motors(metrics, config)
+        self.update_lighting(config, low, high, amount, now)
+        return levels
+
+    def update_motors(self, metrics, config):
         index = config['index']
         if self.rumble_active and self.previous_index != index:
             self.rumble.set(self.previous_index, 0, 0)
         self.previous_index = index
         left, right = motor_levels(metrics, config)
+        self.rumble_error = ''
         if config['rumble_enabled'] or self.rumble_active:
-            self.rumble.set(index, left, right)
+            if self.rumble.set(index, left, right) is False:
+                self.rumble_error = f'XInput {index + 1}: rumble command rejected or disconnected'
+                left = right = 0.0
         self.rumble_active = config['rumble_enabled']
+        return left, right
+
+    def update_lighting(self, config, low, high, amount, now):
         if self.lighting:
             if config['led_enabled']:
                 color = mix_color(low, high, amount)
@@ -178,7 +190,6 @@ class ControllerOutput:
             elif self.last_color is not None:
                 self.lighting.restore()
                 self.last_color = None
-        return left, right
 
     def close(self):
         if self.previous_index is not None and self.rumble_active:
@@ -199,7 +210,7 @@ class ControllerFleet:
         self.owner = None
         self.errors = []
 
-    def update(self, packet, now):
+    def update(self, packet, now, rumble=True, lighting=True):
         config = packet['config']
         selected = config['index']
         if not self.multiple_lights and self.owner != selected:
@@ -213,6 +224,7 @@ class ControllerFleet:
         targeted = packet.get('device_metrics')
         result = {}
         self.errors = []
+        led_jobs = []
         for index, output in self.outputs.items():
             if self.multiple_lights and output.lighting is not self.lighting.get(index):
                 output.lighting = self.lighting.get(index)
@@ -229,8 +241,14 @@ class ControllerFleet:
             amount = packet.get('device_amounts', {}).get(key, packet['amount'] if legacy else 0)
             color = packet.get('device_colors', {}).get(key, metrics.get('color'))
             low, high = (color, color) if color else (packet['low'], packet['high'])
+            result[index] = output.update_motors(metrics, effective) if rumble else (0, 0)
+            if output.rumble_error:
+                self.errors.append(output.rumble_error)
+            if lighting:
+                led_jobs.append((index, output, effective, low, high, amount))
+        for index, output, effective, low, high, amount in led_jobs:
             try:
-                result[index] = output.update(metrics, effective, low, high, amount, now)
+                output.update_lighting(effective, low, high, amount, now)
             except OSError as error:
                 if not self.multiple_lights or output.lighting is None:
                     raise
@@ -242,7 +260,6 @@ class ControllerFleet:
                         failed.close()
                     except OSError:
                         pass
-                result[index] = motor_levels(metrics, effective)
         return result
 
     def close(self):
@@ -272,24 +289,21 @@ def _latest(queue, value):
 
 def _worker(commands, status, stop_event, initial_config, backup_path):
     output = None
-    lighting = {}
-    connections = None
+    leds = None
     try:
         rumble = XInputDriver()
         led_status = 'LED sync off'
         if initial_config['led_enabled']:
             try:
-                from mach_led import LightingConnections
-                connections = LightingConnections(backup_path)
-                connections.refresh()
-                lighting = connections.drivers
+                from controller_leds import LEDWorker
+                leds = LEDWorker(stop_event, backup_path)
+                leds.start()
             except Exception as error:
                 led_status = f'LED: {error}'
-        output = ControllerFleet(rumble, lighting)
+        output = ControllerFleet(rumble, {})
         last_packet = None
         last_received = time.monotonic()
         last_report = 0
-        last_discovery = time.monotonic()
         parent = mp.parent_process()
         while not stop_event.is_set() and (parent is None or parent.is_alive()):
             try:
@@ -300,22 +314,29 @@ def _worker(commands, status, stop_event, initial_config, backup_path):
             if last_packet is None:
                 continue
             packet = dict(last_packet)
-            if connections and time.monotonic() - last_discovery >= 2:
-                connections.refresh()
-                last_discovery = time.monotonic()
             if time.monotonic() - last_received > 0.5:
                 packet['metrics'] = {'playing': False}
                 packet['amount'] = 0
                 packet['device_metrics'] = {}
-            motors = output.update(packet, time.monotonic())
-            if time.monotonic() - last_report > 0.5:
-                if connections:
-                    led_status = f'{len(lighting)} LED interfaces connected'
-                    problems = connections.errors + output.errors
-                    if problems:
-                        led_status += ' · ' + '; '.join(problems)
+            motors = output.update(packet, time.monotonic(), lighting=False)
+            if leds:
+                leds.publish(packet)
+            if time.monotonic() - last_report > 0.1:
+                led_indices = []
+                if leds:
+                    led_state = leds.status
+                    led_status, led_indices = led_state['text'], led_state['indices']
                 found = [index + 1 for index in range(4) if rumble.connected(index)]
-                _latest(status, {'text': f'{led_status} · XInput connected: {", ".join(map(str, found)) or "none"}', 'motors': motors[packet['config']['index']], 'led_connected': bool(lighting), 'led_indices': list(lighting)})
+                assigned = [index for index in range(4) if output.outputs[index].rumble_active]
+                if not packet['config']['rumble_enabled']:
+                    rumble_status = 'Rumble off'
+                elif not assigned:
+                    rumble_status = 'No rumble assigned: enable For: Rumble and At: controller'
+                else:
+                    rumble_status = 'Rumble ' + '; '.join(f'{i + 1}: L{motors[i][0]:.0%}/R{motors[i][1]:.0%}' for i in assigned)
+                if output.errors:
+                    rumble_status += ' · ' + '; '.join(output.errors)
+                _latest(status, {'text': f'{led_status} · XInput connected: {", ".join(map(str, found)) or "none"} · {rumble_status}', 'motors': motors[packet['config']['index']], 'led_connected': bool(led_indices), 'led_indices': led_indices})
                 last_report = time.monotonic()
     except Exception as error:
         _latest(status, {'text': str(error), 'motors': (0, 0)})
@@ -325,8 +346,8 @@ def _worker(commands, status, stop_event, initial_config, backup_path):
                 output.close()
             except Exception as error:
                 _latest(status, {'text': f'LED restore could not be confirmed: {error}', 'motors': (0, 0)})
-        if connections:
-            connections.close()
+        if leds:
+            leds.close()
 
 
 class ControllerBridge:

@@ -4,6 +4,7 @@ from audio_features import SignalDelay
 from device_routing import route_device
 from controller_support import ControllerFleet, DEFAULT_CONTROLLER, validate_config, controller_reactive
 from test_controller import FakeRumble, FakeLight
+from controller_leds import LEDWorker
 
 PHONE = '11111111-1111-4111-8111-111111111111'
 OTHER = '22222222-2222-4222-8222-222222222222'
@@ -18,6 +19,53 @@ def reading(volume=0.503, targets=None, purposes=None, colors=None):
 
 
 class DeviceRoutingTests(unittest.TestCase):
+    def test_new_rumble_frames_are_not_blocked_by_usb_led_acknowledgements(self):
+        entered, release, stopped = threading.Event(), threading.Event(), threading.Event()
+        class SlowLight(FakeLight):
+            def set_color(self, color):
+                entered.set()
+                release.wait(2)
+        class Connections:
+            drivers = {0: SlowLight()}
+            errors = []
+            def refresh(self): pass
+            def close(self): pass
+        led = LEDWorker(stopped, 'unused', lambda _: Connections())
+        rumble = FakeRumble()
+        fleet = ControllerFleet(rumble, {})
+        packet = dict(config={**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'led_enabled': True, 'gain': 1, 'threshold': 0},
+            metrics={'playing': False}, low='#000000', high='#ffffff', amount=1,
+            device_metrics={'controller:0': {'playing': True, 'rumble_assigned': True, 'color_assigned': True, 'rumble_left': 0.3}})
+        led.start()
+        led.publish(packet)
+        try:
+            self.assertTrue(entered.wait(2))
+            for level in (0.3, 0.7):
+                current = {**packet, 'device_metrics': {'controller:0': {**packet['device_metrics']['controller:0'], 'rumble_left': level}}}
+                fleet.update(current, 1, lighting=False)
+                led.publish(current)
+            self.assertEqual(rumble.calls[-1], (0, 0.7, 0))
+        finally:
+            release.set()
+            led.close()
+            fleet.close()
+        self.assertFalse(led.thread.is_alive())
+
+    def test_a_rejected_motor_command_does_not_disable_the_other_controller(self):
+        class Rumble(FakeRumble):
+            def set(self, index, left, right):
+                super().set(index, left, right)
+                return index != 0
+        fleet = ControllerFleet(Rumble(), {})
+        packet = dict(config={**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'gain': 1, 'threshold': 0}, metrics={'playing': False},
+            low='#000000', high='#ffffff', amount=1,
+            device_metrics={f'controller:{i}': {'playing': True, 'rumble_assigned': True, 'rumble_left': 0.4} for i in (0, 1)})
+        result = fleet.update(packet, 1, lighting=False)
+        self.assertEqual(result[0], (0, 0))
+        self.assertEqual(result[1], (0.4, 0))
+        self.assertTrue(fleet.errors)
+        fleet.close()
+
     def test_both_motors_are_updated_before_waiting_for_any_led(self):
         entered, release = threading.Event(), threading.Event()
         class SlowLight(FakeLight):

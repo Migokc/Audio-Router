@@ -30,3 +30,8 @@ node_modules/
 *.exe
 Thumbs.db
 .DS_Store
+build/
+dist/
+AudioRouter-data/
+.server-ready.json
+.*smoke*report*.json
