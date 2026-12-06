@@ -1,0 +1,209 @@
+"""Desktop regression check. Run explicitly outside the sandbox."""
+import unittest
+import audio_player
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import editor
+import time
+import tkinter as tk
+import numpy as np
+from types import SimpleNamespace
+from color_picker import ColorPicker
+
+
+class DropOverlayTest(unittest.TestCase):
+    def test_drop_overlay_raises_the_canvas_widget(self):
+        app = audio_player.App()
+        app.withdraw()
+        try:
+            if not audio_player._DND_OK:
+                self.fail('Drag and drop dependency is required for this check.')
+            row = app.tracks[0]
+            row._show_overlay()
+            self.assertEqual(row._overlay.winfo_manager(), 'place')
+            row._hide_overlay()
+            self.assertEqual(row._overlay.winfo_manager(), '')
+        finally:
+            app.destroy()
+
+
+class RoomGuiTest(unittest.TestCase):
+    def test_controller_sets_move_members_and_survive_shared_mode_and_reload(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom()
+                app.withdraw()
+                try:
+                    app.controller_grouped.set(True)
+                    app._toggle_controller_groups()
+                    app._add_controller_group()
+                    first, second = app.controller_groups.rows
+                    second.members.set_selected(['controller:2', 'controller:3'])
+                    self.assertEqual(first.members.selected(), ['controller:0', 'controller:1'])
+                    first.gain.set(0.3)
+                    second.gain.set(0.9)
+                    second.color_range.set_minimum(0.2)
+                    app.apply()
+                    grouped = json.loads(state_path.read_text())['controller']
+                    self.assertTrue(grouped['grouped'])
+                    self.assertEqual(grouped['groups'][1]['gain'], 0.9)
+                    app.controller_grouped.set(False)
+                    app._toggle_controller_groups()
+                    app.apply()
+                    shared = json.loads(state_path.read_text())['controller']
+                    self.assertFalse(shared['grouped'])
+                    self.assertEqual(shared['groups'], grouped['groups'])
+                finally:
+                    app.close()
+                restored = editor.AudioRoom()
+                restored.withdraw()
+                try:
+                    self.assertEqual(restored.controller_groups.snapshot(), grouped['groups'])
+                    restored.controller_grouped.set(True)
+                    restored._toggle_controller_groups()
+                    restored.apply()
+                    self.assertTrue(json.loads(state_path.read_text())['controller']['grouped'])
+                finally:
+                    restored.close()
+
+    def test_audio_errors_have_a_full_readable_details_window(self):
+        app = audio_player.App()
+        app.withdraw()
+        try:
+            row = app.tracks[0]
+            row._player.error = 'Error opening OutputStream: Invalid sample rate [PaErrorCode -9997]'
+            row._player.state = 'error'
+            row._apply_state('error')
+            self.assertEqual(row.error_button.winfo_manager(), 'pack')
+            dialog = row.show_error()
+            self.assertTrue(dialog.winfo_exists())
+            self.assertIs(row.show_error(), dialog)
+            text_widgets = [widget for frame in dialog.winfo_children() for widget in frame.winfo_children() if isinstance(widget, tk.Text)]
+            self.assertEqual(len(text_widgets), 1)
+            self.assertEqual(text_widgets[0].cget('state'), 'disabled')
+            row._player.state = 'idle'
+            row._apply_state('idle')
+            self.assertEqual(row.error_button.winfo_manager(), '')
+            dialog.destroy()
+        finally:
+            app.destroy()
+
+    def test_realtime_disables_file_inputs_and_shared_timeline_uses_longest_file(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom()
+                app.withdraw()
+                try:
+                    first, second = app.tracks
+                    first.filepath = 'remembered.wav'
+                    for row, rate, seconds in [(first, 44100, 2), (second, 48000, 5)]:
+                        row._file_player._sr = rate
+                        row._file_player._audio = np.zeros((rate * seconds, 1), dtype='float32')
+                    app._refresh_timeline()
+                    self.assertEqual(float(app.timeline_bar.cget('to')), 5)
+                    app.seek_all(4)
+                    self.assertEqual(first._file_player.position_sec, 2)
+                    self.assertEqual(second._file_player.position_sec, 4)
+                    first.realtime.set(True)
+                    first._toggle_realtime()
+                    self.assertEqual(first.btn_browse.cget('state'), 'disabled')
+                    self.assertEqual(first.offset_entry.cget('state'), 'disabled')
+                    self.assertIs(first._player, first._live_player)
+                    with patch('audio_player.filedialog.askopenfilename') as browse:
+                        first._browse()
+                        browse.assert_not_called()
+                    first._on_drop(SimpleNamespace(data='unwanted.wav'))
+                    self.assertEqual(first.filepath, 'remembered.wav')
+                    first._live_player.state = 'playing'
+                    with patch.object(first._live_player, 'seek_to_frame', side_effect=AssertionError('Live capture must stay live')):
+                        app.seek_all(1.5)
+                    self.assertEqual(second._file_player.position_sec, 1.5)
+                    self.assertEqual(first._live_player.state, 'playing')
+                    app.apply()
+                    self.assertTrue(json.loads(state_path.read_text())['track_sources'][0]['realtime'])
+                    first._live_player.state = 'idle'
+                    first.realtime.set(False)
+                    first._toggle_realtime()
+                    self.assertIs(first._player, first._file_player)
+                    self.assertEqual(first.btn_browse.cget('state'), 'normal')
+                    self.assertEqual(first.filepath, 'remembered.wav')
+                finally:
+                    app.close()
+
+    def test_custom_picker_updates_saved_endpoint_and_tabs_switch(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': 'test', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom()
+                app.withdraw()
+                try:
+                    app.tabs.select(app.controller_tab)
+                    self.assertEqual(app.tabs.select(), str(app.controller_tab))
+                    app.tabs.select(app.website_tab)
+                    self.assertEqual(app.tabs.select(), str(app.website_tab))
+                    app.tracks[0].purpose_selector.set_selected(['color'])
+                    app.tracks[1].purpose_selector.set_selected(['vibration', 'rumble'])
+                    self.assertEqual(app.tracks[0].purposes, ('color',))
+                    self.assertEqual(app.tracks[1].purposes, ('vibration', 'rumble'))
+                    phone = '11111111-1111-4111-8111-111111111111'
+                    devices = [{'id': phone, 'tag': '1', 'kind': 'browser', 'connected': True}, {'id': 'controller:0', 'tag': 'c1', 'kind': 'controller', 'connected': True}]
+                    for row in app.tracks:
+                        row.device_selector.set_devices(devices)
+                    app.tracks[0].device_selector.set_selected([phone])
+                    app.tracks[1].device_selector.set_selected(['controller:0'])
+                    renamed = [{**devices[0], 'tag': 'Drums'}, devices[1]]
+                    app.tracks[0].device_selector.set_devices(renamed)
+                    self.assertEqual(app.tracks[0].targets, [phone])
+                    self.assertEqual(app.tracks[0].device_selector.known[phone]['tag'], 'Drums')
+                    app.tracks[0].custom_low.set('#110000')
+                    app.tracks[0].custom_high.set('#ff3300')
+                    app.tracks[0].custom_colors.set(True)
+                    app.tracks[0]._palette_changed()
+                    self.assertEqual(app.tracks[0].palette_buttons[0].cget('state'), 'normal')
+                    self.assertFalse(hasattr(app.tracks[0], 'cb_dev2'))
+                    app.tracks[0].var_dev1.set(audio_player.ANALYSIS_ONLY)
+                    self.assertEqual(app.tracks[0]._get_devices(), [])
+                    app.color_range.set_minimum(0.2)
+                    app.color_range.set_maximum(0.6)
+                    app.color_range.set_minimum(1)
+                    self.assertEqual(app.color_range.get(), (0.59, 0.6))
+                    app.color_range.set_maximum(0)
+                    self.assertEqual(app.color_range.get(), (0.59, 0.6))
+                    app.color_range.set_minimum(0.2)
+                    picker = ColorPicker(app, '#ffffff', '100% color', app.background_high.set)
+                    picker.hex_value.set('#ff5500')
+                    picker.confirm()
+                    app.apply()
+                    saved = json.loads(state_path.read_text())
+                    self.assertEqual(saved['background'], '#000000')
+                    self.assertEqual(saved['background_high'], '#ff5500')
+                    self.assertEqual(saved['track_routes'], [['color'], ['vibration', 'rumble']])
+                    self.assertEqual(saved['track_targets'], [[phone], ['controller:0']])
+                    self.assertEqual(saved['track_colors'][0], {'enabled': True, 'low': '#110000', 'high': '#ff3300'})
+                    self.assertEqual(saved['reactive']['color_min'], 0.2)
+                    self.assertEqual(saved['reactive']['color_max'], 0.6)
+                    self.assertFalse(saved['controller']['led_enabled'])
+                    self.assertFalse(saved['controller']['rumble_enabled'])
+                    for row, volume in zip(app.tracks, (0.1, 0.4)):
+                        row._player.audio_meter = (volume, volume, time.monotonic())
+                        row._player.rumble_meter = (volume, volume * 0.05)
+                        row._player.state = 'playing'
+                    app.device_catalog.devices = devices
+                    app.tick_audio()
+                    packet = json.loads(editor.AUDIO_FILE.read_text())
+                    self.assertLess(packet['volume'], packet['vibration_volume'])
+                    self.assertEqual(packet['rumble_left'], 0.4)
+                    self.assertTrue(packet['color_playing'])
+                    self.assertTrue(packet['vibration_playing'])
+                    self.assertEqual(packet['devices'][phone]['rumble_left'], 0)
+                    self.assertEqual(packet['devices']['controller:0']['rumble_left'], 0.4)
+                    self.assertIn('color', packet['devices'][phone])
+                finally:
+                    app.close()
