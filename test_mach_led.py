@@ -27,6 +27,19 @@ class FakeHid:
 
 
 class LightingTests(unittest.TestCase):
+    def test_dongle_and_wired_interfaces_are_both_discovered(self):
+        def interface(path, pid, vendor=False):
+            return dict(path=path, product_id=pid, interface_number=2 if vendor else 0,
+                usage_page=0xffa0 if vendor else 1, usage=1 if vendor else 5)
+        devices = [interface(b'wired&IG_00#A', 0xe00b), interface(b'wired-led-A', 0xe00b, True),
+            interface(b'dongle&IG_01#B', 0xe02f), interface(b'dongle-led-B', 0xe02f, True),
+            interface(b'unrelated&IG_02#C', 0xe099), interface(b'unrelated-led-C', 0xe099, True)]
+        def enumerate_devices(vid, pid):
+            self.assertEqual(vid, 0x2345)
+            return [device for device in devices if device['product_id'] == pid]
+        self.assertEqual(enumerate_lighting(enumerate_devices, lambda path: path[-1:]),
+            {0: b'wired-led-A', 1: b'dongle-led-B'})
+
     def test_newly_connected_controller_is_added_and_removed_independently(self):
         paths = {0: b'first'}
         class Driver:
