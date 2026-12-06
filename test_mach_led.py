@@ -1,32 +1,79 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from mach_led import HidLightingDriver, LightingConnections, enumerate_lighting, lighting_frame
 
 
 class FakeHid:
     def __init__(self):
         self.writes = []
+        self.color = (0xff, 0x01, 0)
+        self.pending = []
 
     def open_path(self, path):
         self.path = path
 
     def write(self, frame):
         self.writes.append(frame)
+        if frame[2] == 0x4a:
+            first = bytearray.fromhex('04144a02010101010101010109016400000001ff01')
+            first[19] = self.color[0]
+            second = bytes([4, 7, 0x4a, 2, 2, self.color[1], self.color[2], 1])
+            self.pending = [bytes(first).ljust(32, b'\0'), second.ljust(32, b'\0')]
         return 32
 
     def read(self, length, timeout):
         command = self.writes[-1][2]
         if command == 0x4a:
-            # Captured from a connected G5 Pro. HIDAPI includes the report ID.
-            return bytes.fromhex('04144a02010101010101010109016400000001ff010000000000000000000000')
-        return bytes([4, 3, command, 1])
+            return self.pending.pop(0) if self.pending else []
+        return bytes([4, 4, command, 0, 1])
 
     def close(self):
         pass
 
 
 class LightingTests(unittest.TestCase):
+    def test_readback_reassembles_both_packets_without_losing_green_and_blue(self):
+        device = FakeHid()
+        device.color = (0x12, 0x73, 0xb6)
+        with TemporaryDirectory() as directory:
+            driver = HidLightingDriver(b'dongle', Path(directory) / 'backup.json', lambda: device)
+            try:
+                self.assertEqual(driver.original[4], 0x1273b6)
+                self.assertFalse(device.pending)
+            finally:
+                driver.close()
+
+    def test_orphaned_last_fragment_is_not_treated_as_a_complete_readback(self):
+        class Orphaned(FakeHid):
+            def write(self, frame):
+                result = super().write(frame)
+                if frame[2] == 0x4a:
+                    self.pending.insert(0, bytes([4, 7, 0x4a, 2, 2, 0xaa, 0xbb, 1]).ljust(32, b'\0'))
+                return result
+        device = Orphaned()
+        device.color = (0x12, 0x73, 0xb6)
+        with TemporaryDirectory() as directory:
+            driver = HidLightingDriver(b'dongle', Path(directory) / 'backup.json', lambda: device)
+            try:
+                self.assertEqual(driver.original[4], 0x1273b6)
+            finally:
+                driver.close()
+
+    def test_missing_final_fragment_fails_instead_of_saving_an_incorrect_color(self):
+        class Truncated(FakeHid):
+            def write(self, frame):
+                result = super().write(frame)
+                self.pending = self.pending[:1]
+                return result
+        device = Truncated()
+        clock = iter(i / 10 for i in range(100))
+        with TemporaryDirectory() as directory, patch('mach_led.time.monotonic', side_effect=lambda: next(clock)):
+            with self.assertRaises(OSError):
+                HidLightingDriver(b'dongle', Path(directory) / 'backup.json', lambda: device)
+            self.assertFalse(list(Path(directory).glob('*.json')))
+
     def test_dongle_and_wired_interfaces_are_both_discovered(self):
         def interface(path, pid, vendor=False):
             return dict(path=path, product_id=pid, interface_number=2 if vendor else 0,
