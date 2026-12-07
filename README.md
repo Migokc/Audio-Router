@@ -75,7 +75,29 @@ the editor overrides these with its detected address through environment variabl
   without playing an additional audible copy.
 - **For:** chooses color, phone vibration, and controller rumble. **At:** chooses
   the devices affected. Browser devices can edit their own tags on the website;
-  controllers receive tags such as `C1` and `C2`.
+  controllers receive tags such as `C1` and `C2`. Browser identities are retained
+  across visits. Offline numeric tags can be reclaimed without changing the
+  saved routing IDs; a returning device receives another free number if needed.
+- Each track has **Color**, **Phone**, and **Rumble** input selectors. Choose
+  **Volume**, **Bass**, or **Beat** independently for each effect, then use
+  **For:** and **At:** to choose the purposes and destinations. Existing tracks
+  inherit the previous shared color/phone choices when first opened.
+- **Beat** follows percussive attacks such as kicks and snares. It uses positive
+  spectral changes across low, middle and high drum bands and suppresses held
+  bass tones. It is an onset detector, not instrument separation: sharp attacks
+  from other instruments can also trigger it. A separate drum stem improves
+  isolation. File and realtime tracks both support Beat.
+- The main tab has **Color smoothing** (0–1000 ms) and **Vibration smoothing**
+  (0–500 ms). Zero responds immediately; larger values soften transitions.
+  Color smoothing applies to screens, controller LEDs and relayed strips.
+  Vibration smoothing applies to phone signals and controller rumble. Defaults
+  preserve the previous 100 ms color fade and crisp vibration. For sharp beat
+  flashes, reduce color smoothing.
+- **Gain stabilizer** reduces effect gain when loud signals would stay at the
+  upper end of the range. It keeps headroom and restores gain gradually as the
+  input quiets down; quiet background noise is not boosted. Multiple stabilized
+  tracks are combined without stacking their levels into saturation. This
+  changes only effect signals, never speaker audio. It starts disabled.
 - Set the main 0% and 100% colors, or enable **Custom colors** on a track.
   Multiple color tracks targeting one device blend according to signal strength.
 - Use **Play All** for synchronized file starts. The shared timeline uses the
@@ -120,7 +142,9 @@ hosted; it needs internet to load. Live text, audio levels and commands go
 directly to the PC over the LAN. The PC server still accepts only its configured
 subnet. A two-minute, single-use connection link preserves this phone’s identity;
 the hosted tab can access only its own device and strips. Connection credentials
-stay in that tab’s session storage, outside URLs sent to the host. Bluetooth and
+stay in browser local storage, outside URLs sent to the host. Clearing site data
+or using a private browser session creates a new identity, but unused numbers
+can be reused. Bluetooth and
 local-network permissions can be changed in Chrome’s site settings.
 
 The hosted interface is available at [Audio Router](https://migokc.github.io/Audio-Router/).
@@ -153,12 +177,15 @@ not general compatibility with every Bluetooth strip.
 The project uses Python's standard unittest runner and Node's built-in test
 runner. Python tests below use fake audio/controller devices. Node integration
 tests open local sockets and require the configured LAN address on the host.
+If the network changed, set `AUDIO_ROUTER_HOST` and `AUDIO_ROUTER_SUBNET` to the
+current private IPv4 address and CIDR subnet before running them. The app itself
+detects these automatically.
 
 ```powershell
 .\.venv\Scripts\python.exe -m compileall -q -x '\.venv|__pycache__|build|dist' .
 node --check server.mjs
 node --check app.js
-.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led
+.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals
 npm test
 ```
 

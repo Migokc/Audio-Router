@@ -21,12 +21,13 @@ from controller_groups import ControllerGroups
 from device_routing import ConnectedDevices, route_device
 from color_tools import mix_color
 from strip_settings import DEFAULT_STRIP, validate_strip
+from signal_controls import TrackEffects, validate_signals, smoothing_amount
 from app_runtime import DATA_DIR, RESOURCE_DIR, initialize_data, detect_network, node_executable, server_environment, instance_id
 
 DIRECTORY = DATA_DIR
 STATE_FILE = DIRECTORY / 'website-state.json'
 AUDIO_FILE = DIRECTORY / '.audio-state.json'
-DEFAULTS = {'mode': 'volume', 'haptics': 'bass', 'sensitivity': 1.5, 'threshold': 0.45, 'signal_offset_ms': 0, 'color_min': 0.0, 'color_max': 1.0}
+DEFAULTS = {'mode': 'volume', 'haptics': 'bass', 'sensitivity': 1.5, 'threshold': 0.45, 'signal_offset_ms': 0, 'color_min': 0.0, 'color_max': 1.0, 'color_smoothing_ms': 100, 'vibration_smoothing_ms': 0, 'gain_stabilizer': False}
 
 
 def atomic_json(path, state):
@@ -42,13 +43,18 @@ def atomic_json(path, state):
             time.sleep(0.005 * (attempt + 1))
 
 
-def save_state(text, background, reactive=None, background_high='#ffffff', controller=None, track_routes=None, track_sources=None, track_targets=None, track_colors=None, led_strip=None):
+def save_state(text, background, reactive=None, background_high='#ffffff', controller=None, track_routes=None, track_sources=None, track_targets=None, track_colors=None, led_strip=None, track_signals=None):
     if len(text) > 10000:
         raise ValueError('Text must be 10,000 characters or fewer.')
     rgb(background)
     rgb(background_high)
     reactive = reactive or dict(DEFAULTS)
     remap_color(0, reactive.get('color_min', 0), reactive.get('color_max', 1))
+    for key, limit in [('color_smoothing_ms', 1000), ('vibration_smoothing_ms', 500)]:
+        if type(reactive.get(key, DEFAULTS[key])) not in (int, float) or not math.isfinite(reactive.get(key, DEFAULTS[key])) or not 0 <= reactive.get(key, DEFAULTS[key]) <= limit:
+            raise ValueError('Invalid effect smoothing.')
+    if type(reactive.get('gain_stabilizer', False)) is not bool:
+        raise ValueError('Invalid gain stabilizer setting.')
     state = {'text': text, 'background': background.lower(), 'background_high': background_high.lower(), 'reactive': reactive, 'controller': validate_config(controller or dict(DEFAULT_CONTROLLER))}
     state['led_strip'] = validate_strip(DEFAULT_STRIP if led_strip is None else led_strip)
     if track_routes is not None:
@@ -70,6 +76,10 @@ def save_state(text, background, reactive=None, background_high='#ffffff', contr
             rgb(colors['low'])
             rgb(colors['high'])
         state['track_colors'] = track_colors
+    if track_signals is not None:
+        if not isinstance(track_signals, list) or len(track_signals) > 128:
+            raise ValueError('Invalid track signals.')
+        state['track_signals'] = [validate_signals(profile) for profile in track_signals]
     atomic_json(STATE_FILE, state)
     return state
 
@@ -87,6 +97,7 @@ class AudioRoom(player.App):
         self.controller_signature = None
         self.device_catalog = ConnectedDevices(STATE_FILE.parent, atomic_json)
         self.last_device_refresh = -1
+        self.track_effects = {}
         self.device_color_levels = {}
         self.device_display_colors = {}
         self.color_level = 0
@@ -170,10 +181,13 @@ class AudioRoom(player.App):
         self.sensitivity = tk.DoubleVar(value=reactive['sensitivity'])
         self.threshold = tk.DoubleVar(value=reactive['threshold'])
         self.signal_offset = tk.IntVar(value=reactive['signal_offset_ms'])
-        self.label(controls, 'COLOR FOLLOWS').grid(row=0, column=0, sticky='w')
-        ttk.Combobox(controls, textvariable=self.mode, values=['Volume', 'Bass', 'Off'], state='readonly', width=10, font=p.FONT_B).grid(row=0, column=1, sticky='e', padx=(12, 0))
-        self.label(controls, 'PHONE PULSES').grid(row=1, column=0, sticky='w', pady=(10, 0))
-        ttk.Combobox(controls, textvariable=self.haptics, values=['Bass', 'Volume'], state='readonly', width=10, font=p.FONT_B).grid(row=1, column=1, sticky='e', padx=(12, 0), pady=(10, 0))
+        self.color_smoothing = tk.IntVar(value=reactive['color_smoothing_ms'])
+        self.vibration_smoothing = tk.IntVar(value=reactive['vibration_smoothing_ms'])
+        self.gain_stabilizer = tk.BooleanVar(value=reactive['gain_stabilizer'])
+        self.colors_enabled = tk.BooleanVar(value=reactive['mode'] != 'off')
+        for index, (label, variable, maximum) in enumerate([('COLOR SMOOTHING (ms)', self.color_smoothing, 1000), ('VIBRATION SMOOTHING (ms)', self.vibration_smoothing, 500)]):
+            self.label(controls, label).grid(row=index, column=0, sticky='w')
+            self.scale(controls, variable, 0, maximum, 10).grid(row=index, column=1, sticky='ew')
         self.label(controls, 'SENSITIVITY').grid(row=2, column=0, sticky='w', pady=(8, 0))
         self.scale(controls, self.sensitivity, 0.2, 5, 0.1).grid(row=2, column=1, sticky='ew')
         self.label(controls, 'PULSE THRESHOLD').grid(row=3, column=0, sticky='w')
@@ -182,10 +196,14 @@ class AudioRoom(player.App):
         tk.Spinbox(controls, from_=-2000, to=2000, increment=10, textvariable=self.signal_offset, width=10, bg=p.BORDER, fg=p.TEXT, insertbackground=p.TEXT, buttonbackground=p.ACCENT, relief='flat', font=p.FONT_B).grid(row=4, column=1, sticky='e', pady=(8, 0))
         tk.Label(controls, text='− anticipates · + delays\nApplied before transmission', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, justify='left').grid(row=5, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
+        tk.Checkbutton(controls, text='Gain stabilizer · effects only', variable=self.gain_stabilizer, bg=p.PANEL, fg=p.TEXT, selectcolor=p.BORDER, activebackground=p.PANEL, activeforeground=p.TEXT, font=p.FONT_S).grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        tk.Checkbutton(controls, text='Enable color effects', variable=self.colors_enabled, command=lambda: self.mode.set('Volume' if self.colors_enabled.get() else 'Off'), bg=p.PANEL, fg=p.TEXT, selectcolor=p.BORDER, activebackground=p.PANEL, activeforeground=p.TEXT, font=p.FONT_S).grid(row=7, column=0, columnspan=2, sticky='w')
+        tk.Label(controls, text='Choose Volume / Bass / Beat per track below.\n0 ms = immediate; higher = softer transitions.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, justify='left').grid(row=8, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
         monitor = tk.Frame(panel, bg=p.PANEL)
         monitor.grid(row=1, column=2, sticky='nsew')
         self.meters = {}
-        for name, color in [('VOLUME', p.ACCENT), ('BASS 40–180 Hz', p.SEEK_CLR)]:
+        for name, color in [('VOLUME', p.ACCENT), ('BASS 40–180 Hz', p.SEEK_CLR), ('BEAT', p.PLAY_CLR)]:
             row = tk.Frame(monitor, bg=p.PANEL)
             row.pack(fill='x', pady=(0, 8))
             self.label(row, name).pack(anchor='w')
@@ -207,7 +225,7 @@ class AudioRoom(player.App):
         tk.Label(panel, text='Audio plays on routed speakers. Phones follow the signal. Tap Enable vibration on each supported phone.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, anchor='w').grid(row=3, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         self.build_controller_tab()
         self.build_strip_tab()
-        for variable in (self.background, self.background_high, self.mode, self.haptics, self.sensitivity, self.threshold, self.signal_offset, self.led_enabled, self.rumble_enabled, self.rumble_slot, self.rumble_gain, self.rumble_threshold, self.controller_grouped):
+        for variable in (self.background, self.background_high, self.mode, self.haptics, self.sensitivity, self.threshold, self.signal_offset, self.led_enabled, self.rumble_enabled, self.rumble_slot, self.rumble_gain, self.rumble_threshold, self.controller_grouped, self.color_smoothing, self.vibration_smoothing, self.gain_stabilizer):
             variable.trace_add('write', lambda *_: self.schedule_save())
 
     def build_strip_tab(self):
@@ -337,6 +355,12 @@ class AudioRoom(player.App):
             row.realtime.set(bool(stored.get('realtime')))
             row._toggle_realtime()
         row = self.tracks[index]
+        self.track_effects[row] = TrackEffects()
+        saved_signals = self.settings.get('track_signals', [])
+        legacy = {'color': self.settings['reactive']['mode'] if self.settings['reactive']['mode'] != 'off' else 'volume', 'vibration': self.settings['reactive']['haptics'], 'rumble': 'bass'}
+        profile = validate_signals(saved_signals[index] if not self.ready and index < len(saved_signals) else legacy)
+        for key, variable in row.signal_variables.items():
+            variable.set(profile[key].title())
         row.device_selector.set_devices(self.device_catalog.known)
         if not self.ready:
             targets = self.settings.get('track_targets', [])
@@ -351,6 +375,7 @@ class AudioRoom(player.App):
 
     def _remove_track(self, row):
         super()._remove_track(row)
+        self.track_effects.pop(row, None)
         self.routing_changed()
 
     def routing_changed(self):
@@ -385,7 +410,7 @@ class AudioRoom(player.App):
             if not -2000 <= offset <= 2000:
                 raise ValueError('Signal offset must be between −2000 and +2000 ms.')
             minimum, maximum = self.color_range.get()
-            reactive = {'mode': self.mode.get().lower(), 'haptics': self.haptics.get().lower(), 'sensitivity': self.sensitivity.get(), 'threshold': self.threshold.get(), 'signal_offset_ms': offset, 'color_min': minimum, 'color_max': maximum}
+            reactive = {'mode': self.mode.get().lower(), 'haptics': self.haptics.get().lower(), 'sensitivity': self.sensitivity.get(), 'threshold': self.threshold.get(), 'signal_offset_ms': offset, 'color_min': minimum, 'color_max': maximum, 'color_smoothing_ms': self.color_smoothing.get(), 'vibration_smoothing_ms': self.vibration_smoothing.get(), 'gain_stabilizer': self.gain_stabilizer.get()}
             for row in self.tracks:
                 row._player.signal_offset_ms = offset
             controller = {'led_enabled': self.led_enabled.get(), 'rumble_enabled': self.rumble_enabled.get(), 'index': int(self.rumble_slot.get()) - 1, 'gain': self.rumble_gain.get(), 'threshold': self.rumble_threshold.get(),
@@ -393,7 +418,7 @@ class AudioRoom(player.App):
             strip_minimum, strip_maximum = self.strip_color_range.get()
             self.settings = save_state(self.text.get('1.0', 'end-1c'), self.background.get(), reactive, self.background_high.get(), controller,
                 [list(row.purposes) for row in self.tracks], [{'realtime': row.realtime.get(), 'speaker': row.var_dev1.get()} for row in self.tracks],
-                [row.targets for row in self.tracks], [row.colors for row in self.tracks], {'color_min': strip_minimum, 'color_max': strip_maximum})
+                [row.targets for row in self.tracks], [row.colors for row in self.tracks], {'color_min': strip_minimum, 'color_max': strip_maximum}, [row.signals for row in self.tracks])
             for swatch, color in zip(self.color_swatches, [self.settings['background'], self.settings['background_high']]):
                 swatch.configure(bg=color)
             active = controller['led_enabled'] or controller['rumble_enabled']
@@ -442,7 +467,9 @@ class AudioRoom(player.App):
             self.last_device_refresh = now
         readings = [{'volume': row._player.audio_meter[0], 'bass': row._player.audio_meter[1], 'time': row._player.audio_meter[2],
                      'state': row._player.state, 'rumble_left': row._player.rumble_meter[0], 'rumble_right': row._player.rumble_meter[1],
-                     'purposes': row.purposes, 'targets': row.targets, 'colors': row.colors} for row in self.tracks]
+                     'purposes': row.purposes, 'targets': row.targets, 'colors': row.colors, 'signals': row.signals, 'beat': row._player.beat_meter} for row in self.tracks]
+        reactive = self.settings['reactive']
+        readings = [self.track_effects[row].prepare(reading, now, reactive['sensitivity'], reactive['gain_stabilizer'], reactive['vibration_smoothing_ms']) for row, reading in zip(self.tracks, readings)]
         metrics = route_levels(readings, now)
         metrics['devices'] = {device['id']: route_device(readings, device['id'],
             self.reactive_for_device(device['id']),
@@ -454,16 +481,16 @@ class AudioRoom(player.App):
             # Start the diagnostic immediately; positive outgoing offsets still
             # delay its complete packet below. There is no file to look ahead in.
             pulse = 1.0 if (3 - (self.test_until - now)) % 0.5 < 0.125 else 0.0
-            metrics = {'volume': pulse, 'bass': pulse, 'playing': True, 'tracks': 0, 'rumble_left': pulse, 'rumble_right': pulse * 0.05}
+            metrics = {'volume': pulse, 'bass': pulse, 'beat': pulse, 'playing': True, 'tracks': 0, 'rumble_left': pulse, 'rumble_right': pulse * 0.05}
             metrics['devices'] = {device['id']: {**metrics, 'color_assigned': True, 'rumble_assigned': True} for device in self.device_catalog.devices}
         metrics = self.signal_delay.apply(metrics, offset, now)
         reactive = self.settings['reactive']
         target = color_response(metrics, reactive)
-        color_input = min(1, metrics.get(reactive['mode'], 0) * reactive['sensitivity']) if metrics['playing'] and reactive['mode'] != 'off' else 0
+        color_input = min(1, metrics.get('color_level', metrics.get(reactive['mode'], 0)) * reactive['sensitivity']) if metrics['playing'] and reactive['mode'] != 'off' else 0
         self.color_range.set_level(color_input)
-        self.strip_color_range.set_level(max((min(1, packet.get(reactive['mode'], 0) * reactive['sensitivity']) for device_id, packet in metrics.get('devices', {}).items() if device_id.startswith('strip:') and packet.get('playing') and reactive['mode'] != 'off'), default=0))
+        self.strip_color_range.set_level(max((min(1, packet.get('color_level', packet.get(reactive['mode'], 0)) * reactive['sensitivity']) for device_id, packet in metrics.get('devices', {}).items() if device_id.startswith('strip:') and packet.get('playing') and reactive['mode'] != 'off'), default=0))
         self.color_range_status.set(f'Color input {color_input:.0%} → output {target:.0%}')
-        smoothing = 1 - math.exp(-(now - self.last_tick) / 0.1)
+        smoothing = smoothing_amount(now - self.last_tick, reactive['color_smoothing_ms'])
         self.color_level += (target - self.color_level) * smoothing
         packets = metrics.get('devices', {})
         amounts, colors = {}, {}
@@ -482,9 +509,9 @@ class AudioRoom(player.App):
         self.led_status.set(self.controller_bridge.status if self.settings['controller']['led_enabled'] else 'LED sync off')
         self.controller_status.set(self.controller_bridge.status)
         self.motor_status.set('LEFT %d%%   RIGHT %d%%' % tuple(round(value * 100) for value in self.controller_bridge.motors))
-        for name, key in [('VOLUME', 'volume'), ('BASS 40–180 Hz', 'bass')]:
+        for name, key in [('VOLUME', 'volume'), ('BASS 40–180 Hz', 'bass'), ('BEAT', 'beat')]:
             canvas, bar = self.meters[name]
-            canvas.coords(bar, 0, 0, metrics[key] * canvas.winfo_width(), 10)
+            canvas.coords(bar, 0, 0, metrics.get(key, 0) * canvas.winfo_width(), 10)
         try:
             if metrics != self.last_metrics or metrics['playing']:
                 atomic_json(AUDIO_FILE, metrics)
@@ -509,7 +536,7 @@ class AudioRoom(player.App):
         try:
             with self.opener.open(self.site_url + 'health', timeout=0.3) as response:
                 health = json.load(response)
-            if health.get('instance') != instance_id(STATE_FILE.parent) or health.get('stripRelay') != 2:
+            if health.get('instance') != instance_id(STATE_FILE.parent) or health.get('stripRelay') != 2 or health.get('signalControls') != 1:
                 if self.starting:
                     raise OSError('Another app is using the website port.')
                 self.advance_server_port()

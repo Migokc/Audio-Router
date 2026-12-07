@@ -18,7 +18,8 @@ subnet. No public tunnel or hosted room-data service is used.
 
 A single-use, two-minute handoff preserves the phone identity. Its code is put
 in the URL fragment and removed from browser history when the interface starts.
-The hosted tab uses a device-scoped bearer in session storage. CORS accepts only
+The browser uses a device-scoped bearer in persistent local storage so closing
+a tab does not create another identity. Same-origin cookies remain a fallback. CORS accepts only
 the configured interface origin. Each strip belongs to one phone identity and
 has a renewable tab lease; another device cannot control that lease. Strip
 signals are separate from the phone's visuals and vibration.

@@ -1,4 +1,4 @@
-import { defaults, reaction, blendColor } from './reactive.mjs';
+import { defaults, reaction, blendColor, smoothingAmount } from './reactive.mjs';
 
 export const STRIP_SERVICE = '0000eea0-0000-1000-8000-00805f9b34fb';
 export const STRIP_CHARACTERISTIC = '0000ee01-0000-1000-8000-00805f9b34fb';
@@ -138,7 +138,7 @@ export class StripRelay {
       const palette = packet.palette || { low, high };
       const current = now - this.lastPackets < 650 ? packet : { playing: false, volume: 0, bass: 0, color: palette.low };
       const goal = current.color ? components(current.color) : blendColor(palette.low, palette.high, reaction(current, reactive)).match(/\d+/g).map(Number);
-      const smoothing = 1 - Math.exp(-Math.min(100, Math.max(0, now - channel.lastRender)) / 100);
+      const smoothing = smoothingAmount(Math.min(100, Math.max(0, now - channel.lastRender)), reactive.color_smoothing_ms);
       channel.lastRender = now;
       channel.display ??= components(palette.low);
       channel.display = channel.display.map((value, index) => value + (goal[index] - value) * smoothing);

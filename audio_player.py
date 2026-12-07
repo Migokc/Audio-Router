@@ -32,7 +32,7 @@ import soundfile as sf
 import time
 import os
 from audio_engine import PLAYBACK_HUB, SilentVoice, AudioThread
-from audio_features import measure_block, measure_rumble, measure_features, signal_block
+from audio_features import measure_block, measure_rumble, measure_features, signal_block, BeatDetector
 from track_controls import PurposeChecklist, DeviceChecklist
 from color_picker import ColorPicker
 from color_tools import rgb
@@ -105,6 +105,9 @@ class Player:
         self.state           = "idle"
         self.audio_meter     = (0.0, 0.0, 0.0)
         self.rumble_meter    = (0.0, 0.0)
+        self.beat_meter = 0.0
+        self._beat_detector = BeatDetector()
+        self._beat_revision = None
         self.signal_offset_ms = 0
         self.error = ''
         self._seek_revision = 0
@@ -151,6 +154,7 @@ class Player:
         if self._thread is not None and self._thread.is_alive():
             raise RuntimeError('The previous audio task is still stopping.')
         self.error = ''
+        self._beat_revision = None
         self._stop_evt.clear()
         self._pause_evt.set()
         self._resume_barrier = None
@@ -195,7 +199,17 @@ class Player:
         self._voice = None
         self.audio_meter = (0.0, 0.0, 0.0)
         self.rumble_meter = (0.0, 0.0)
+        self.beat_meter = 0.0
         self._set_state("idle")
+
+    def _measure_signal(self, block):
+        revision = (self._seek_revision, self.signal_offset_ms)
+        if self._beat_revision != revision:
+            self._beat_detector.reset()
+            self._beat_revision = revision
+        values = measure_features(block, self._sr, self._beat_detector)
+        self.beat_meter = self._beat_detector.value
+        return values
 
     def seek(self, delta_sec):
         if self._audio is None or self._sr is None:
@@ -290,7 +304,7 @@ class Player:
                     break
                 vol = self._volume
                 measured = signal_block(self._audio, pos, CHUNK, self._sr, vol, self.signal_offset_ms)
-                rms, bass, self.rumble_meter = measure_features(measured, self._sr)
+                rms, bass, self.rumble_meter = self._measure_signal(measured)
                 self.audio_meter = (rms, bass, time.monotonic())
                 self._stop_evt.wait(0.02)
 
@@ -334,7 +348,7 @@ class RealtimePlayer(Player):
                     if block is None or not self._pause_evt.is_set():
                         continue
                     measured = block * self.volume
-                    volume, bass, self.rumble_meter = measure_features(measured, self._sr)
+                    volume, bass, self.rumble_meter = self._measure_signal(measured)
                     self.audio_meter = (volume, bass, time.monotonic())
         except threading.BrokenBarrierError:
             pass
@@ -494,12 +508,23 @@ class TrackRow(tk.Frame):
             variable.trace_add('write', lambda *_args: self._palette_changed())
         self._palette_changed(notify=False)
 
+        self.signal_variables = {}
+        signals_row = tk.Frame(self, bg=PANEL)
+        signals_row.grid(row=3, column=1, columnspan=6, sticky='w', pady=(5, 2))
+        for key, label, default in [('color', 'Color', 'Volume'), ('vibration', 'Phone', 'Bass'), ('rumble', 'Rumble', 'Bass')]:
+            tk.Label(signals_row, text=label + ':', font=FONT_S, bg=PANEL, fg=SUBTEXT).pack(side='left', padx=(0 if key == 'color' else 14, 5))
+            variable = tk.StringVar(value=default)
+            self.signal_variables[key] = variable
+            selector = ttk.Combobox(signals_row, textvariable=variable, values=['Volume', 'Bass', 'Beat'], state='readonly', width=8, font=FONT_S)
+            selector.pack(side='left')
+            variable.trace_add('write', lambda *_: self._notify_routing_change())
+
         # status
         self.var_status = tk.StringVar(value="idle")
         self.var_time   = tk.StringVar(value="0:00 / 0:00")
 
         srow = tk.Frame(self, bg=PANEL)
-        srow.grid(row=3, column=1, columnspan=6, sticky="w")
+        srow.grid(row=4, column=1, columnspan=6, sticky="w")
         tk.Label(srow, textvariable=self.var_status, font=FONT_S,
                  bg=PANEL, fg=SUBTEXT, width=28, anchor="w").pack(side="left")
         self.error_button = tk.Button(srow, text='Details…', command=self.show_error,
@@ -715,6 +740,10 @@ class TrackRow(tk.Frame):
     @property
     def targets(self):
         return self.device_selector.selected()
+
+    @property
+    def signals(self):
+        return {key: variable.get().lower() for key, variable in self.signal_variables.items()}
 
     @property
     def colors(self):

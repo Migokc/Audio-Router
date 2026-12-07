@@ -1,4 +1,4 @@
-import { defaults, reaction, blendColor, Haptics, clamp } from './reactive.mjs';
+import { defaults, reaction, blendColor, Haptics, clamp, smoothingAmount } from './reactive.mjs';
 import { RoomClient } from './room_client.mjs';
 import { stripControls } from './strip_relay.mjs';
 
@@ -134,7 +134,7 @@ function render(now) {
   const current = now - lastAudio < 650 ? audio : { volume: 0, bass: 0, playing: false, tracks: 0,
     ...(audio.palette ? { palette: audio.palette, color: audio.palette.low } : {}) };
   const target = reaction(current, settings);
-  const smoothing = 1 - Math.exp(-elapsed / 100);
+  const smoothing = smoothingAmount(elapsed, settings.color_smoothing_ms);
   visual += (target - visual) * smoothing;
   stage.style.setProperty('--energy', visual.toFixed(3));
   const palette = current.palette || { low: background, high: backgroundHigh };

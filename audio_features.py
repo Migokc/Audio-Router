@@ -4,6 +4,48 @@ import time
 from collections import deque
 from functools import lru_cache
 import numpy as np
+from signal_controls import feature_level
+
+
+class BeatDetector:
+    """Adaptive positive spectral flux, emphasizing drum attack bands."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.previous = None
+        self.baseline = 0.0
+        self.peak = 0.02
+        self.value = 0.0
+        self.last_time = None
+        self.last_hit = -math.inf
+
+    def update(self, magnitude, sample_rate, frames, now=None):
+        now = time.monotonic() if now is None else now
+        elapsed = max(0.001, min(0.2, now - self.last_time)) if self.last_time is not None else frames / sample_rate
+        self.last_time = now
+        frequencies = np.fft.rfftfreq(frames, 1 / sample_rate)
+        energy = np.mean(magnitude, axis=1) / max(1, frames / 2)
+        spectrum = np.log1p(energy * 50)
+        onset = 0.0
+        if self.previous is not None and self.previous.shape == spectrum.shape:
+            positive = np.maximum(0, spectrum - self.previous)
+            # A narrow sustained bass note cannot hold this signal high.
+            for low, high, weight in ((40, 180, 1.0), (180, 2500, 1.1), (2500, 10000, 0.7)):
+                band = positive[(frequencies >= low) & (frequencies < min(high, sample_rate / 2))]
+                if band.size:
+                    onset = max(onset, float(np.sqrt(np.mean(band ** 2))) * weight)
+        self.previous = spectrum
+        threshold = max(0.015, self.baseline * 1.8)
+        self.baseline += (onset - self.baseline) * (1 - math.exp(-elapsed / 0.6))
+        self.peak = max(0.04, onset, self.peak * math.exp(-elapsed / 3))
+        self.value *= math.exp(-elapsed / 0.09)
+        age = now - self.last_hit
+        if onset > threshold and (age >= 0.09 or age <= 0.04):
+            self.value = max(self.value, min(1.0, onset / self.peak))
+            if age >= 0.09:
+                self.last_hit = now
+        return self.value
 
 
 @lru_cache(maxsize=32)
@@ -17,7 +59,7 @@ def _analysis_plan(length, sample_rate):
     return window, weights, (frequencies >= 40) & (frequencies <= 180), [(frequencies >= low) & (frequencies < high) for low, high in ((20, 60), (60, 250))]
 
 
-def measure_features(block, sample_rate):
+def measure_features(block, sample_rate, beat_detector=None):
     """One FFT for volume, website bass, and both controller motors."""
     samples = np.asarray(block, dtype=np.float64)
     if samples.ndim == 1:
@@ -36,6 +78,8 @@ def measure_features(block, sample_rate):
         level = float(np.tanh(rms * gain))
         left += level * lw
         right += level * rw
+    if beat_detector is not None:
+        beat_detector.update(magnitude, sample_rate, len(samples))
     return volume, bass, (left, right)
 
 
@@ -102,14 +146,29 @@ def route_levels(readings, now=None):
         return combine_levels([(r['volume'], r['bass'], r['time'], r['state']) for r in for_purpose(purpose)], now)
     colors, vibration = levels('color'), levels('vibration')
     rumble = for_purpose('rumble')
-    return {
+    motor_divisor = len(rumble) if rumble and all(r.get('stabilized') for r in rumble) else 1
+    result = {
         'volume': colors['volume'], 'bass': colors['bass'],
         'playing': bool(fresh), 'tracks': len(fresh), 'color_playing': colors['playing'],
         'vibration_volume': vibration['volume'], 'vibration_bass': vibration['bass'],
         'vibration_playing': vibration['playing'], 'rumble_playing': bool(rumble),
-        'rumble_left': math.sqrt(sum(r['rumble_left'] ** 2 for r in rumble)),
-        'rumble_right': math.sqrt(sum(r['rumble_right'] ** 2 for r in rumble)),
+        'rumble_left': math.sqrt(sum(r['rumble_left'] ** 2 for r in rumble) / motor_divisor),
+        'rumble_right': math.sqrt(sum(r['rumble_right'] ** 2 for r in rumble) / motor_divisor),
     }
+    if any('signals' in r for r in readings):
+        for purpose, key in (('color', 'color_level'), ('vibration', 'vibration_level')):
+            assigned = for_purpose(purpose)
+            signals = {r.get('signals', {}).get(purpose, 'volume' if purpose == 'color' else 'bass') for r in assigned}
+            unchanged = not any(r.get('stabilized') or (purpose == 'vibration' and r.get('vibration_smoothed')) for r in assigned)
+            if len(signals) == 1 and 'beat' not in signals and unchanged:
+                # Preserve the original summed-energy response for legacy mixes.
+                result[key] = (colors if purpose == 'color' else vibration)[next(iter(signals))]
+                continue
+            energy = sum(r.get('effect_levels', {}).get(purpose, feature_level(r, r.get('signals', {}).get(purpose, 'volume' if purpose == 'color' else 'bass'))) ** 2 for r in assigned)
+            divisor = len(assigned) if assigned and all(r.get('stabilized') for r in assigned) else 1
+            result[key] = min(1.0, math.sqrt(energy / divisor))
+        result['beat'] = min(1.0, math.sqrt(sum(r.get('beat', 0) ** 2 for r in fresh)))
+    return result
 
 
 def remap_color(level, minimum=0.0, maximum=1.0):
@@ -121,7 +180,7 @@ def remap_color(level, minimum=0.0, maximum=1.0):
 def color_response(metrics, settings):
     if not metrics['playing'] or not metrics.get('color_playing', metrics['playing']) or settings['mode'] == 'off':
         return 0.0
-    level = min(1.0, metrics.get(settings['mode'], 0) * settings['sensitivity'])
+    level = min(1.0, metrics.get('color_level', metrics.get(settings['mode'], 0)) * settings['sensitivity'])
     return remap_color(level, settings.get('color_min', 0), settings.get('color_max', 1))
 
 

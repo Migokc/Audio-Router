@@ -32,15 +32,21 @@ export async function readEvents(body, dispatch, signal) {
 }
 
 export class RoomClient {
-  constructor({ location = globalThis.location, storage = globalThis.localStorage, fetcher = globalThis.fetch, hosted = false } = {}) {
+  constructor({ location = globalThis.location, storage, fetcher = globalThis.fetch, hosted = false } = {}) {
     const params = new URLSearchParams(location.hash.slice(1));
     this.hosted = hosted || params.has('room');
     this.room = this.hosted ? (params.has('room') ? localRoom(params.get('room')) : null) : location.origin;
     this.code = params.get('code');
-    this.storage = storage;
     this.fetcher = fetcher.bind(globalThis);
     this.key = 'audio-router:' + this.room;
-    try { this.token = storage.getItem(this.key); } catch { this.token = null; }
+    try {
+      this.storage = storage === undefined ? globalThis.localStorage : storage;
+      this.token = this.storage?.getItem(this.key) || null;
+      if (!this.token && this.hosted) {
+        try { this.token = globalThis.sessionStorage?.getItem(this.key) || null; } catch { /* Storage can be disabled. */ }
+        if (this.token) this.storage?.setItem(this.key, this.token);
+      }
+    } catch { this.storage = null; this.token = null; }
     this.connected = false;
   }
 

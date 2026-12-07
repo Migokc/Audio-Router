@@ -55,7 +55,8 @@ def smoke_test(report_path):
                 with opener.open(url + asset, timeout=3) as response:
                     assert response.status == 200
             with opener.open(url + 'health', timeout=3) as response:
-                assert json.load(response)['stripRelay'] == 2
+                health = json.load(response)
+                assert health['stripRelay'] == 2 and health['signalControls'] == 1
             result['hosted_relay_assets'] = True
             mp3 = root / 'decoder.mp3'
             sf.write(mp3, np.sin(np.arange(4800) * 0.05).astype('float32') * 0.1, 48000, format='MP3')
@@ -75,6 +76,14 @@ def smoke_test(report_path):
                 app.update_idletasks()
                 app.tracks[0]._show_overlay()
                 app.tracks[0]._hide_overlay()
+                app.tracks[0].signal_variables['color'].set('Beat')
+                app.color_smoothing.set(0)
+                app.gain_stabilizer.set(True)
+                app.apply()
+                saved = json.loads(state.read_text(encoding='utf-8'))
+                assert saved['track_signals'][0]['color'] == 'beat'
+                assert saved['reactive']['gain_stabilizer'] and saved['reactive']['color_smoothing_ms'] == 0
+                result['track_signal_controls'] = True
                 result['tk_drag_drop_gui'] = True
                 app.close()
                 app = None

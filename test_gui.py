@@ -30,6 +30,58 @@ class DropOverlayTest(unittest.TestCase):
 
 
 class RoomGuiTest(unittest.TestCase):
+    def test_track_signals_smoothing_and_stabilizer_persist_and_migrate(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000', 'reactive': {'mode': 'bass', 'haptics': 'volume'}}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom(); app.withdraw()
+                try:
+                    self.assertEqual(app.tracks[0].signals, {'color': 'bass', 'vibration': 'volume', 'rumble': 'bass'})
+                    app.tracks[0].signal_variables['color'].set('Beat')
+                    app.color_smoothing.set(0); app.vibration_smoothing.set(150)
+                    app.gain_stabilizer.set(True); app.apply()
+                    saved = json.loads(state_path.read_text())
+                    self.assertEqual(saved['track_signals'][0]['color'], 'beat')
+                    self.assertEqual(saved['reactive']['color_smoothing_ms'], 0)
+                    self.assertEqual(saved['reactive']['vibration_smoothing_ms'], 150)
+                    self.assertTrue(saved['reactive']['gain_stabilizer'])
+                finally: app.close()
+                restored = editor.AudioRoom(); restored.withdraw()
+                try:
+                    self.assertEqual(restored.tracks[0].signals['color'], 'beat')
+                    self.assertEqual(restored.color_smoothing.get(), 0)
+                    self.assertEqual(restored.vibration_smoothing.get(), 150)
+                    self.assertTrue(restored.gain_stabilizer.get())
+                finally: restored.close()
+
+    def test_track_beat_selection_reaches_offset_packet_and_preserves_audio_gain(self):
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom(); app.withdraw()
+                try:
+                    row = app.tracks[0]
+                    row.signal_variables['color'].set('Beat')
+                    row.signal_variables['vibration'].set('Volume')
+                    row.signal_variables['rumble'].set('Beat')
+                    app.sensitivity.set(1); app.signal_offset.set(200); app.apply()
+                    row._player.state = 'playing'
+                    row._player.beat_meter = 0.25
+                    app.last_device_refresh = app.last_tick = 10
+                    volume = row._player.volume
+                    for moment in (10, 10.2):
+                        row._player.audio_meter = (0.4, 0.1, moment)
+                        with patch('editor.time.monotonic', return_value=moment): app.tick_audio()
+                        output = json.loads(editor.AUDIO_FILE.read_text())
+                        if moment == 10: self.assertFalse(output['playing'])
+                    self.assertAlmostEqual(output['color_level'], 0.25)
+                    self.assertGreater(output['vibration_level'], 0.8)
+                    self.assertAlmostEqual(output['rumble_left'], 0.25)
+                    self.assertEqual(row._player.volume, volume)
+                finally: app.close()
+
     def test_strip_thresholds_and_L_destination_survive_reload_independently(self):
         strip_id = 'strip:11111111-1111-4111-8111-111111111111'
         with TemporaryDirectory() as directory:

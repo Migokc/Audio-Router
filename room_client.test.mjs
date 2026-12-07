@@ -2,6 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomClient, localRoom, readEvents } from './room_client.mjs';
 
+test('closing a tab keeps its hosted identity in persistent browser storage', async () => {
+  const descriptors = Object.fromEntries(['localStorage', 'sessionStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const values = new Map();
+  const persistent = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const location = { origin: 'https://ui.example', hash: '#' + new URLSearchParams({ room: 'http://192.168.1.2:8000/' }) };
+  const calls = [];
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: persistent });
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: () => null } });
+    const first = new RoomClient({ location, fetcher: async (_url, options) => { calls.push(options); return Response.json({ id: 'phone', credential: 'b'.repeat(64) }); } });
+    await first.register();
+    const nextTab = new RoomClient({ location, fetcher: first.fetcher });
+    assert.equal((await nextTab.register()).id, 'phone');
+    assert.equal(calls[1].headers.Authorization, 'Bearer ' + 'b'.repeat(64));
+  } finally {
+    for (const key of Object.keys(descriptors)) {
+      if (descriptors[key]) Object.defineProperty(globalThis, key, descriptors[key]);
+      else delete globalThis[key];
+    }
+  }
+});
+
 test('local room identity survives a new visit when its cookie is missing', async () => {
   const values = new Map();
   const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };

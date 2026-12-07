@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { dirname, basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DeviceRegistry, DeviceError, MAX_DEVICES } from './device_registry.mjs';
-import { HostedAccess, cookieToken } from './hosted_access.mjs';
+import { HostedAccess } from './hosted_access.mjs';
 
 // The editor supplies the host's detected LAN address and actual subnet.
 export const host = process.env.AUDIO_ROUTER_HOST || '192.168.0.243';
@@ -35,8 +35,8 @@ export function validateState(value) {
   }
   if (value.reactive !== undefined) {
     const r = value.reactive;
-    if (!r || !['off', 'volume', 'bass'].includes(r.mode) ||
-        !['volume', 'bass'].includes(r.haptics) ||
+    if (!r || !['off', 'volume', 'bass', 'beat'].includes(r.mode) ||
+        !['volume', 'bass', 'beat'].includes(r.haptics) ||
         !Number.isFinite(r.sensitivity) || r.sensitivity < 0.2 || r.sensitivity > 5 ||
         !Number.isFinite(r.threshold) || r.threshold < 0.05 || r.threshold > 1 ||
         (r.signal_offset_ms !== undefined && (!Number.isInteger(r.signal_offset_ms) || Math.abs(r.signal_offset_ms) > 2000))) {
@@ -45,6 +45,13 @@ export function validateState(value) {
     const minimum = r.color_min ?? 0, maximum = r.color_max ?? 1;
     if (!Number.isFinite(minimum) || !Number.isFinite(maximum) || minimum < 0 || maximum > 1 || maximum - minimum < 0.01 - 1e-9) throw new Error('Color thresholds must stay at least 1% apart.');
     result.reactive = { mode: r.mode, haptics: r.haptics, sensitivity: r.sensitivity, threshold: r.threshold, signal_offset_ms: r.signal_offset_ms ?? 0, color_min: minimum, color_max: maximum };
+    for (const [key, limit, fallback] of [['color_smoothing_ms', 1000, 100], ['vibration_smoothing_ms', 500, 0]]) {
+      const value = r[key] ?? fallback;
+      if (!Number.isFinite(value) || value < 0 || value > limit) throw new Error('Invalid effect smoothing.');
+      result.reactive[key] = value;
+    }
+    if (r.gain_stabilizer !== undefined && typeof r.gain_stabilizer !== 'boolean') throw new Error('Invalid gain stabilizer.');
+    result.reactive.gain_stabilizer = r.gain_stabilizer ?? false;
   }
   if (value.led_strip !== undefined) {
     const { color_min: minimum, color_max: maximum } = value.led_strip || {};
@@ -66,7 +73,7 @@ export function validateAudio(value) {
       result[key] = value[key];
     }
   }
-  for (const key of ['vibration_volume', 'vibration_bass']) {
+  for (const key of ['vibration_volume', 'vibration_bass', 'beat', 'color_level', 'vibration_level']) {
     if (value[key] !== undefined) {
       if (!Number.isFinite(value[key]) || value[key] < 0 || value[key] > 1) throw new Error('Invalid vibration level.');
       result[key] = value[key];
@@ -241,7 +248,7 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
     const token = access.token(request, cross);
     if (route === '/health' && request.method === 'GET') {
       const instance = createHash('sha256').update(dirname(statePath).replaceAll('\\', '/').toLowerCase()).digest('hex').slice(0, 24);
-      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ instance, stripRelay: 2, hostedUrl: access.url }));
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ instance, stripRelay: 2, signalControls: 1, hostedUrl: access.url }));
       return;
     }
     if (route === '/devices' && request.method === 'GET') {

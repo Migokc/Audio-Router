@@ -5,14 +5,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createServer, host, isAllowed, validateState, validateAudio } from './server.mjs';
-import { Haptics, defaults, reaction, blendColor, remapColor } from './reactive.mjs';
+import { Haptics, defaults, reaction, blendColor, remapColor, smoothingAmount } from './reactive.mjs';
 
 test('access is restricted to the current Wi-Fi subnet', () => {
-  assert.equal(isAllowed('192.168.0.10'), true);
-  assert.equal(isAllowed('192.168.0.243'), true);
-  for (const address of ['192.168.1.10', '10.0.0.2', '8.8.8.8', '127.0.0.1', '::1', '::ffff:192.168.0.10', '', undefined]) {
+  assert.equal(isAllowed(host), true);
+  const [network, bits] = (process.env.AUDIO_ROUTER_SUBNET || '192.168.0.0/24').split('/');
+  const integer = network.split('.').reduce((value, part) => ((value << 8) | Number(part)) >>> 0, 0);
+  const mask = Number(bits) === 0 ? 0 : (0xffffffff << (32 - Number(bits))) >>> 0;
+  const first = (integer & mask) >>> 0, last = (first | ~mask) >>> 0;
+  const address = value => [24, 16, 8, 0].map(shift => (value >>> shift) & 255).join('.');
+  assert.equal(isAllowed(address(first)), true);
+  assert.equal(isAllowed(address(last)), true);
+  if (last < 0xffffffff) assert.equal(isAllowed(address(last + 1)), false);
+  else if (first > 0) assert.equal(isAllowed(address(first - 1)), false);
+  for (const address of ['8.8.8.8', '1.1.1.1', '::1', '::ffff:' + host, '', undefined]) {
     assert.equal(isAllowed(address), false, `must deny ${address}`);
   }
+});
+
+test('track-selected beat and vibration survive validation and override legacy global choices', () => {
+  const settings = { ...defaults, mode: 'bass', haptics: 'bass', sensitivity: 1 };
+  const packet = validateAudio({ volume: 0.9, bass: 0.8, beat: 0.2, color_level: 0.2, vibration_level: 0.7, playing: true, tracks: 1 });
+  assert.equal(reaction(packet, settings), 0.2);
+  const pulses = [], haptics = new Haptics(value => pulses.push(value));
+  haptics.setEnabled(true); assert.equal(haptics.update(packet, settings, 0, true), true);
+  assert.equal(pulses[0], 48);
+  assert.equal(smoothingAmount(16, 0), 1);
+  assert.ok(smoothingAmount(16, 500) < smoothingAmount(16, 50));
+  for (const change of [{ color_smoothing_ms: -1 }, { vibration_smoothing_ms: 501 }, { gain_stabilizer: 1 }]) {
+    assert.throws(() => validateState({ text: '', background: '#000000', reactive: { ...settings, ...change } }));
+  }
+  for (const key of ['beat', 'color_level', 'vibration_level']) assert.throws(() => validateAudio({ ...packet, [key]: Infinity }));
 });
 
 test('invalid local settings are rejected before being broadcast', () => {

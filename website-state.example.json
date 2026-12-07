@@ -9,7 +9,10 @@
     "threshold": 0.45,
     "signal_offset_ms": 0,
     "color_min": 0,
-    "color_max": 1
+    "color_max": 1,
+    "color_smoothing_ms": 100,
+    "vibration_smoothing_ms": 0,
+    "gain_stabilizer": false
   },
   "led_strip": {
     "color_min": 0,
