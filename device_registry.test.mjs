@@ -7,6 +7,26 @@ import { once } from 'node:events';
 import { DeviceRegistry } from './device_registry.mjs';
 import { createServer, host } from './server.mjs';
 
+test('a restored local identity can open HTTPS pairing without its old cookie', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'room-resume-link-'));
+  const statePath = join(directory, 'website-state.json');
+  await writeFile(statePath, JSON.stringify({ text: 'Identity', background: '#000000' }));
+  const server = createServer({ statePath });
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await rm(directory, { recursive: true, force: true }); });
+  server.listen(0, host); await once(server, 'listening');
+  const url = `http://${host}:${server.address().port}`;
+  const post = (path, headers = {}, origin = url) => fetch(url + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...headers }, body: '{}' });
+  const original = await (await post('/device')).json();
+  const auth = { Authorization: 'Bearer ' + original.credential };
+  const resumed = await (await post('/device', auth)).json();
+  assert.equal(resumed.id, original.id);
+  const link = await post('/hosted/link', auth);
+  assert.equal(link.status, 200);
+  assert.ok(new URL((await link.json()).url).hash.includes('code='));
+  assert.equal((await post('/hosted/link', auth, 'https://evil.example')).status, 403);
+  assert.ok(!(await (await fetch(url + '/devices')).text()).includes(original.credential));
+});
+
 test('offline numeric tags can be reclaimed without changing either routing identity', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'room-reclaim-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
