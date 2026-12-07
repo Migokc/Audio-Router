@@ -12,6 +12,8 @@ Download **AudioRouter-Portable-Windows-x64.exe** from
 [GitHub Releases](https://github.com/Migokc/Audio-Router/releases/latest) and run it
 on Windows 10/11 x64. Python, Node.js, and FFmpeg do not need to be installed.
 The first launch unpacks the bundled runtime and can take a little longer.
+After extraction, a loading window shows the app icon, an animated wheel and
+the current startup stage while audio/device discovery runs in the background.
 
 Settings, device identities, and logs are saved in **`%APPDATA%\AudioRouter`**
 (`AppData\Roaming\AudioRouter`). Updating or moving the EXE preserves these files.
@@ -92,6 +94,8 @@ Signals has independent Color/Phone/Rumble input choices and per-track tuning:
 - Beat: signal gain, detection threshold, minimum hit interval and pulse decay.
 
 These analysis controls change effect signals without changing speaker loudness.
+They work with both the main palette and custom track colors. The custom-color
+switch changes only that track's two color endpoints.
 Existing per-track routes, palettes, sources and inputs migrate automatically.
 The Qt manager additionally retains file paths, offsets, gains and track names.
 Settings stay in the same Roaming folder for the EXE and project folder for source.
@@ -150,6 +154,9 @@ Vendor DLLs, firmware, audio files, and device identities are not included.
 
 Phone vibration requires browser support and opting in on each device. Browser
 support varies; keep the page visible for live effects.
+The local website displays separate Volume, Bass and Beat meters. Older hosted
+interfaces still receive resolved track colors and vibration; adding the Beat
+meter to a hosted copy requires publishing the updated static interface.
 
 ## Phone-relayed LED strips
 
@@ -221,7 +228,7 @@ npm test
 Desktop checks require an interactive Windows desktop:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest -v test_gui test_qt_manager
+.\.venv\Scripts\python.exe -m unittest -v test_gui test_qt_manager test_startup
 ```
 
 The optional hardware playback check sends silence to a real WASAPI speaker,
@@ -257,4 +264,11 @@ subprocess without changing normal settings or sending rumble/LED commands:
 
 ```powershell
 .\dist\AudioRouter-Portable-Windows-x64.exe --smoke-test "$env:TEMP\AudioRouter-smoke.json"
+```
+
+The supplied artwork lives in `assets`. To regenerate the resized PNG and
+multi-size Windows ICO from replacement source images:
+
+```powershell
+.\.venv\Scripts\python.exe prepare_artwork.py path\to\icon.png path\to\loading-wheel.png
 ```

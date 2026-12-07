@@ -61,7 +61,9 @@ class Track:
 
 class Manager:
     def __init__(self, directory=DATA_DIR, *, audio_devices=None, bridge=None, catalog=None,
-                 network=None, run_server=True, run_hardware=True):
+                 network=None, run_server=True, run_hardware=True, progress=None):
+        report = progress or (lambda _message: None)
+        report('Reading room settings…')
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.state_path = initialize_data(self.directory)
@@ -76,8 +78,10 @@ class Manager:
         self.settings['led_strip'] = validate_strip({**DEFAULT_STRIP, **self.settings.get('led_strip', {})})
         self.settings.setdefault('background_high', '#ffffff')
         self.master_gain = self.settings.get('master_gain', 1.0)
+        report('Finding audio outputs…')
         self.audio_devices = get_output_devices() if audio_devices is None else audio_devices
         self.speakers = [ANALYSIS_ONLY] + [device_label(*item) for item in self.audio_devices]
+        report('Finding controllers…')
         self.bridge = bridge or ControllerBridge(self.directory / '.controller-light-backup.json')
         self.catalog = catalog or ConnectedDevices(self.directory, atomic_json)
         self.run_hardware = run_hardware
@@ -86,6 +90,7 @@ class Manager:
         self.server_retry = 0
         self.server_started = 0
         self.network_error = ''
+        report('Checking local network…')
         try:
             self.host, self.subnet = network or detect_network()
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
@@ -110,8 +115,10 @@ class Manager:
         self.test_until = 0
         self.metrics = {'volume': 0, 'bass': 0, 'beat': 0, 'playing': False, 'tracks': 0}
         self.bridge_led_mode = None
+        report('Restoring tracks…')
         self._load_tracks()
         self.save()
+        report('Starting controller workers…')
         self._sync_bridge()
 
     @property

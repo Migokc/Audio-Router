@@ -23,7 +23,7 @@ def smoke_test(report_path):
     from unittest.mock import patch
     result = {'frozen': bool(getattr(sys, 'frozen', False)), 'python': sys.version.split()[0]}
     result['settings_in_roaming'] = DATA_DIR == Path(os.environ.get('APPDATA', '')) / 'AudioRouter' if result['frozen'] else None
-    process = bridge = app = qt_bridge = engine = None
+    process = bridge = app = qt_bridge = engine = boot = None
     with TemporaryDirectory(prefix='Audio Router smoke ') as directory:
         root = Path(directory)
         state = initialize_data(root)
@@ -74,12 +74,26 @@ def smoke_test(report_path):
             from types import SimpleNamespace
             from PySide6.QtCore import QCoreApplication, QEvent
             from manager_core import Manager
-            from qt_manager import create_application
+            from startup import create_shell, Bootstrap
             dummy_bridge = SimpleNamespace(process=None, led_connected=False, led_indices=[], status='Smoke check', close=lambda: None)
             dummy_catalog = SimpleNamespace(devices=[], known=[], refresh=lambda *_: False)
-            core = Manager(root / 'qt-manager', audio_devices=[], bridge=dummy_bridge, catalog=dummy_catalog,
-                network=('127.0.0.1', '127.0.0.1/32'), run_server=False, run_hardware=False)
-            app, engine, qt_bridge = create_application(core)
+            app = create_shell()
+            def build_core(report):
+                return Manager(root / 'qt-manager', audio_devices=[], bridge=dummy_bridge, catalog=dummy_catalog,
+                    network=('127.0.0.1', '127.0.0.1/32'), run_server=False, run_hardware=False, progress=report)
+            boot = Bootstrap(build_core)
+            assert boot.screen.window.property('artworkReady')
+            boot.begin()
+            deadline = time.monotonic() + 15
+            while boot.bridge is None and not boot.failure:
+                app.processEvents()
+                if time.monotonic() > deadline: raise RuntimeError('Startup screen did not open the manager')
+                threading.Event().wait(0.005)
+            if boot.failure: raise RuntimeError(boot.failure)
+            core, engine, qt_bridge = boot.core, boot.manager_engine, boot.bridge
+            assert not app.windowIcon().isNull()
+            result['app_icon'] = True
+            result['animated_loading_window'] = True
             window = engine.rootObjects()[0]
             window.setWidth(800); window.setHeight(600); app.processEvents()
             assert window.width() == 800 and window.minimumWidth() <= 480
@@ -101,10 +115,13 @@ def smoke_test(report_path):
             result['qt_quick_manager'] = True
             result['independent_track_settings'] = True
             result['small_window_layout'] = True
+            boot.screen.finish()
             qt_bridge.shutdown(); qt_bridge = None
             window.setVisible(False)
             engine.deleteLater(); QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             engine = None
+            boot.deleteLater(); QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            boot = None
             bridge = ControllerBridge(root / 'lighting.json')
             config = {**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'led_enabled': True}
             bridge.start(config)
@@ -127,6 +144,9 @@ def smoke_test(report_path):
         finally:
             if qt_bridge:
                 qt_bridge.shutdown()
+            if boot:
+                boot.screen.finish()
+                boot.deleteLater()
             if engine:
                 engine.deleteLater()
             if bridge:
@@ -148,8 +168,7 @@ def main():
             code = 1
         raise SystemExit(code)
     try:
-        initialize_data()
-        from qt_manager import main as run_manager
+        from startup import run_manager
         raise SystemExit(run_manager())
     except Exception:
         import traceback

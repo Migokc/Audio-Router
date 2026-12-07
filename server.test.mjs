@@ -5,7 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createServer, host, isAllowed, validateState, validateAudio } from './server.mjs';
-import { Haptics, defaults, reaction, blendColor, remapColor, smoothingAmount } from './reactive.mjs';
+import { Haptics, defaults, reaction, blendColor, remapColor, smoothingAmount, renderMeters } from './reactive.mjs';
+
+test('all three website meters show their own levels and clear missing or stale beats', () => {
+  const meters = Object.fromEntries(['volume', 'bass', 'beat'].map(name => [name, {bar: {style: {}}, value: {}}]));
+  renderMeters({volume: 0.2, bass: 0.4, beat: 0.75}, meters);
+  assert.equal(meters.volume.bar.style.transform, 'scaleX(0.2)');
+  assert.equal(meters.bass.value.textContent, '40%');
+  assert.equal(meters.beat.bar.style.transform, 'scaleX(0.75)');
+  assert.equal(meters.beat.value.textContent, '75%');
+  renderMeters({volume: 0, bass: 0}, meters);
+  assert.equal(meters.beat.bar.style.transform, 'scaleX(0)');
+  assert.equal(meters.beat.value.textContent, '00%');
+});
 
 test('access is restricted to the current Wi-Fi subnet', () => {
   assert.equal(isAllowed(host), true);

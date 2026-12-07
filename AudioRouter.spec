@@ -8,6 +8,7 @@ datas = [(str(root / name), '.') for name in (
     'reactive.mjs', 'strip_relay.mjs', 'room_client.mjs', 'hosted_access.mjs', 'website-state.example.json')]
 datas += [(str(root / 'build/runtime/node.exe'), 'runtime'), (str(root / 'build/licenses'), 'licenses')]
 datas += [(str(root / 'qml'), 'qml')]
+datas += [(str(root / 'assets'), 'assets')]
 binaries = collect_dynamic_libs('pyaudiowpatch')
 for package in ('numpy', 'scipy', 'cffi', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'PySide6-Essentials', 'PySide6-Addons', 'shiboken6'):
     datas += copy_metadata(package)
@@ -18,4 +19,5 @@ a = Analysis([str(root / 'portable.py')], pathex=[str(root)], binaries=binaries,
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [],
     name='AudioRouter-Portable-Windows-x64', debug=False,
+    icon=str(root / 'assets' / 'AudioRouter.ico'),
     strip=False, upx=False, console=False, disable_windowed_traceback=False)

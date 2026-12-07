@@ -3,23 +3,17 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
-import sys
 import time
 import weakref
 
 from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication, QDesktopServices, QFont
+from PySide6.QtGui import QGuiApplication, QDesktopServices
 from PySide6.QtQml import QQmlApplicationEngine, QJSValue
-from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
-from PySide6.QtQuickControls2 import QQuickStyle
 
 from app_runtime import DATA_DIR, RESOURCE_DIR
 from audio_core import fmt_time
 from audio_engine import PLAYBACK_HUB
 from manager_core import Manager
-
-_qt_configured = False
-
 
 def variant(value):
     return value.toVariant() if isinstance(value, QJSValue) else value
@@ -227,16 +221,8 @@ class ManagerObject(QObject):
 
 
 def create_application(core=None):
-    global _qt_configured
-    app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-    app.setApplicationName('Audio Router')
-    app.setOrganizationName('AudioRouter')
-    app.setFont(QFont('Segoe UI', 10))
-    if not _qt_configured:
-        QQuickStyle.setStyle('Basic')
-        # Ordinary controls also render on older GPUs without driver dependencies.
-        QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Software)
-        _qt_configured = True
+    from startup import create_shell
+    app = create_shell()
     engine = QQmlApplicationEngine()
     bridge = ManagerObject(core, engine)
     engine.managerBridge = bridge
@@ -253,9 +239,8 @@ def create_application(core=None):
 
 def main():
     multiprocessing.freeze_support()
-    app, engine, bridge = create_application()
-    (bridge.core.directory / '.editor.pid').write_text(str(os.getpid()))
-    return app.exec()
+    from startup import run_manager
+    return run_manager()
 
 
 if __name__ == '__main__':

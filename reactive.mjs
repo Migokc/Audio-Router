@@ -2,6 +2,14 @@ export const defaults = { mode: 'volume', haptics: 'bass', sensitivity: 1.5, thr
 export const clamp = value => Math.max(0, Math.min(1, value));
 export const smoothingAmount = (elapsed, milliseconds = 100) => milliseconds <= 0 ? 1 : 1 - Math.exp(-Math.max(0, elapsed) / milliseconds);
 
+export function renderMeters(audio, meters) {
+  for (const name of ['volume', 'bass', 'beat']) {
+    const level = clamp(Number.isFinite(audio[name]) ? audio[name] : 0);
+    meters[name].bar.style.transform = `scaleX(${level})`;
+    meters[name].value.textContent = `${Math.round(level * 100).toString().padStart(2, '0')}%`;
+  }
+}
+
 export function reaction(audio, settings = defaults) {
   if (!audio.playing || audio.color_playing === false || settings.mode === 'off') return 0;
   const input = clamp((audio.color_level ?? audio[settings.mode] ?? 0) * settings.sensitivity);

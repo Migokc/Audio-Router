@@ -139,7 +139,7 @@ class RoomGuiTest(unittest.TestCase):
                     self.assertEqual(purple[1], 0)
                     self.assertLessEqual(abs(purple[2] - 128), 1)
                     self.assertAlmostEqual(metrics['devices'][phone_id]['volume'], 0.8)
-                    self.assertNotIn('color', metrics['devices'][phone_id])
+                    self.assertEqual(metrics['devices'][phone_id]['color'], '#cccccc')
                 finally: app.close()
 
     def test_test_pulse_starts_with_rumble_on_the_first_frame(self):
