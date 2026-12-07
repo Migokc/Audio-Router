@@ -1,4 +1,4 @@
-import { defaults, reaction, blendColor, Haptics, clamp } from './reactive.mjs';
+import { defaults, reaction, blendColor, Haptics, smoothingAmount, renderMeters } from './reactive.mjs';
 import { RoomClient } from './room_client.mjs';
 import { stripControls } from './strip_relay.mjs';
 
@@ -14,10 +14,9 @@ const playback = document.getElementById('playback');
 const hapticButton = document.getElementById('haptics');
 const hapticStatus = document.getElementById('haptic-status');
 const fullscreenButton = document.getElementById('fullscreen');
-const volumeMeter = document.getElementById('volume-meter');
-const bassMeter = document.getElementById('bass-meter');
-const volumeValue = document.getElementById('volume-value');
-const bassValue = document.getElementById('bass-value');
+const meters = Object.fromEntries(['volume', 'bass', 'beat'].map(name => [name, {
+  bar: document.getElementById(`${name}-meter`), value: document.getElementById(`${name}-value`),
+}]));
 const tagForm = document.getElementById('device-tag-form');
 const tagInput = document.getElementById('device-tag');
 const tagSave = document.getElementById('save-device-tag');
@@ -134,7 +133,7 @@ function render(now) {
   const current = now - lastAudio < 650 ? audio : { volume: 0, bass: 0, playing: false, tracks: 0,
     ...(audio.palette ? { palette: audio.palette, color: audio.palette.low } : {}) };
   const target = reaction(current, settings);
-  const smoothing = 1 - Math.exp(-elapsed / 100);
+  const smoothing = smoothingAmount(elapsed, settings.color_smoothing_ms);
   visual += (target - visual) * smoothing;
   stage.style.setProperty('--energy', visual.toFixed(3));
   const palette = current.palette || { low: background, high: backgroundHigh };
@@ -151,10 +150,7 @@ function render(now) {
   const color = `rgb(${displayColor.map(Math.round).join(', ')})`;
   stage.style.backgroundColor = color;
   stage.style.setProperty('--signal-color', color);
-  volumeMeter.style.transform = `scaleX(${clamp(current.volume)})`;
-  bassMeter.style.transform = `scaleX(${clamp(current.bass)})`;
-  volumeValue.textContent = `${Math.round(current.volume * 100).toString().padStart(2, '0')}%`;
-  bassValue.textContent = `${Math.round(current.bass * 100).toString().padStart(2, '0')}%`;
+  renderMeters(current, meters);
   playback.textContent = current.playing ? (current.tracks ? `${current.tracks} TRACK${current.tracks === 1 ? '' : 'S'} PLAYING` : 'TEST PULSE') : 'WAITING FOR AUDIO';
   haptics.update(current, settings, now, !document.hidden);
   strips.render(now, settings, background, backgroundHigh, stripRange);

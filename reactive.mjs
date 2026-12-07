@@ -1,9 +1,18 @@
-export const defaults = { mode: 'volume', haptics: 'bass', sensitivity: 1.5, threshold: 0.45, signal_offset_ms: 0, color_min: 0, color_max: 1 };
+export const defaults = { mode: 'volume', haptics: 'bass', sensitivity: 1.5, threshold: 0.45, signal_offset_ms: 0, color_min: 0, color_max: 1, color_smoothing_ms: 100, vibration_smoothing_ms: 0, gain_stabilizer: false };
 export const clamp = value => Math.max(0, Math.min(1, value));
+export const smoothingAmount = (elapsed, milliseconds = 100) => milliseconds <= 0 ? 1 : 1 - Math.exp(-Math.max(0, elapsed) / milliseconds);
+
+export function renderMeters(audio, meters) {
+  for (const name of ['volume', 'bass', 'beat']) {
+    const level = clamp(Number.isFinite(audio[name]) ? audio[name] : 0);
+    meters[name].bar.style.transform = `scaleX(${level})`;
+    meters[name].value.textContent = `${Math.round(level * 100).toString().padStart(2, '0')}%`;
+  }
+}
 
 export function reaction(audio, settings = defaults) {
   if (!audio.playing || audio.color_playing === false || settings.mode === 'off') return 0;
-  const input = clamp(audio[settings.mode] * settings.sensitivity);
+  const input = clamp((audio.color_level ?? audio[settings.mode] ?? 0) * settings.sensitivity);
   return remapColor(input, settings.color_min ?? 0, settings.color_max ?? 1);
 }
 
@@ -30,7 +39,7 @@ export class Haptics {
   }
   update(audio, settings, now, visible) {
     if (!this.enabled || !visible || !audio.playing || audio.vibration_playing === false) return false;
-    const strength = clamp((audio[`vibration_${settings.haptics}`] ?? audio[settings.haptics]) * settings.sensitivity);
+    const strength = clamp((audio.vibration_level ?? audio[`vibration_${settings.haptics}`] ?? audio[settings.haptics] ?? 0) * settings.sensitivity);
     if (strength < settings.threshold || now - this.lastPulse < 180) return false;
     this.lastPulse = now;
     this.vibrate(Math.round(20 + strength * 40));

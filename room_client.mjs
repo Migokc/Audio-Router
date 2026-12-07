@@ -32,15 +32,21 @@ export async function readEvents(body, dispatch, signal) {
 }
 
 export class RoomClient {
-  constructor({ location = globalThis.location, storage = globalThis.sessionStorage, fetcher = globalThis.fetch, hosted = false } = {}) {
+  constructor({ location = globalThis.location, storage, fetcher = globalThis.fetch, hosted = false } = {}) {
     const params = new URLSearchParams(location.hash.slice(1));
     this.hosted = hosted || params.has('room');
     this.room = this.hosted ? (params.has('room') ? localRoom(params.get('room')) : null) : location.origin;
     this.code = params.get('code');
-    this.storage = storage;
     this.fetcher = fetcher.bind(globalThis);
     this.key = 'audio-router:' + this.room;
-    try { this.token = this.hosted ? storage.getItem(this.key) : null; } catch { this.token = null; }
+    try {
+      this.storage = storage === undefined ? globalThis.localStorage : storage;
+      this.token = this.storage?.getItem(this.key) || null;
+      if (!this.token && this.hosted) {
+        try { this.token = globalThis.sessionStorage?.getItem(this.key) || null; } catch { /* Storage can be disabled. */ }
+        if (this.token) this.storage?.setItem(this.key, this.token);
+      }
+    } catch { this.storage = null; this.token = null; }
     this.connected = false;
   }
 
@@ -48,7 +54,7 @@ export class RoomClient {
     const response = await this.fetcher(this.room + path, {
       method: body === undefined ? 'GET' : 'POST', credentials: this.hosted ? 'omit' : 'same-origin',
       ...(this.hosted ? { mode: 'cors', targetAddressSpace: 'local' } : {}),
-      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(this.hosted && this.token ? { Authorization: 'Bearer ' + this.token } : {}) },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(this.token ? { Authorization: 'Bearer ' + this.token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(10000), ...options,
     });
@@ -68,7 +74,13 @@ export class RoomClient {
       this.token = session.token; this.code = null;
       try { this.storage.setItem(this.key, this.token); } catch { /* This tab can still connect without storage. */ }
     }
-    return this.post('/device', {});
+    const device = await this.post('/device', {});
+    if (device.credential) {
+      this.token = device.credential;
+      try { this.storage.setItem(this.key, this.token); } catch { /* Cookie or current tab still works. */ }
+      delete device.credential;
+    }
+    return device;
   }
 
   start({ onEvent, onOpen, onError }) {
