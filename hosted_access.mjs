@@ -43,7 +43,8 @@ export class HostedAccess {
   }
 
   token(request, cross) {
-    return cross ? /^Bearer ([a-f0-9]{64})$/.exec(request.headers.authorization || '')?.[1] : cookieToken(request);
+    const bearer = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.authorization || '')?.[1];
+    return cross ? bearer : this.registry.get(bearer) ? bearer : cookieToken(request);
   }
 
   link(token, room) {

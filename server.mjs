@@ -260,7 +260,7 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
           if (!body || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, 'tag')) throw new DeviceError('Only your own tag can be edited.');
           record = registry.rename(token, body.tag);
         }
-        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(registry.public(record)));
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ ...registry.public(record), ...(route === '/device' ? { credential: record.token } : {}) }));
       } catch (error) {
         response.writeHead(error.status || 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.status ? error.message : 'Could not update the device.' }));
       }

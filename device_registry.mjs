@@ -19,6 +19,7 @@ export class DeviceRegistry {
     this.tokens = new Map();
     this.controllers = new Map();
     this.connections = new Map();
+    this.reservations = new Map();
     this.strips = new Map();
     this.onChange = () => {};
     try {
@@ -55,29 +56,60 @@ export class DeviceRegistry {
 
   number(kind) {
     const prefix = kind === 'controller' ? 'C' : kind === 'strip' ? 'L' : '';
-    let number = this.devices().filter(d => d.kind === kind).length + 1;
-    const tags = new Set([...this.entries.values()].map(d => d.tag.toLocaleLowerCase()));
+    let number = 1;
+    const tags = new Set([...this.entries.values()].filter(d => kind !== 'browser' || this.busy(d.id)).map(d => d.tag.toLocaleLowerCase()));
     while (tags.has((prefix + number).toLowerCase())) number++;
     return prefix + number;
+  }
+
+  busy(id) { return (this.connections.get(id) || 0) > 0 || (this.reservations.get(id) || 0) > this.now(); }
+
+  claimNumber(tag, except) {
+    for (const other of this.entries.values()) {
+      if (other.id === except || other.tag !== tag) continue;
+      if (other.kind !== 'browser' || this.busy(other.id)) throw new DeviceError('That tag is already in use.', 409);
+      // Keep the UUID, token and strip ownership; only the unused label moves.
+      let label = `Offline ${tag}`, suffix = 2;
+      while ([...this.entries.values()].some(d => d.tag.toLowerCase() === label.toLowerCase())) label = `Offline ${tag} (${suffix++})`;
+      other.tag = label; other.reclaimed = true;
+    }
   }
 
   get(token) { return this.entries.get(this.tokens.get(token)); }
 
   obtain(token) {
     const existing = this.get(token);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.reclaimed) {
+        existing.tag = this.number('browser'); this.claimNumber(existing.tag, existing.id);
+        delete existing.reclaimed; this.changed(true);
+      }
+      this.reservations.set(existing.id, this.now() + 10000);
+      return existing;
+    }
     if ([...this.entries.values()].filter(d => d.kind === 'browser').length >= 128) throw new DeviceError('Device limit reached.', 503);
     const record = { id: randomUUID(), token: randomBytes(32).toString('hex'), tag: this.number('browser'), kind: 'browser' };
+    this.claimNumber(record.tag, record.id);
     this.entries.set(record.id, record);
     this.tokens.set(record.token, record.id);
+    this.reservations.set(record.id, this.now() + 10000);
     this.changed(true);
     return record;
   }
 
-  attach(id) { this.connections.set(id, (this.connections.get(id) || 0) + 1); this.changed(); }
+  attach(id) {
+    const record = this.entries.get(id);
+    // A slow tab may arrive after its registration reservation expired.
+    if (record.kind === 'browser' && (record.reclaimed || [...this.entries.values()].some(d => d.id !== id && d.tag === record.tag && this.busy(d.id)))) {
+      record.tag = this.number('browser'); this.claimNumber(record.tag, id); delete record.reclaimed;
+      this.changed(true);
+    }
+    this.connections.set(id, (this.connections.get(id) || 0) + 1); this.changed();
+  }
   detach(id) {
     this.connections.set(id, Math.max(0, (this.connections.get(id) || 0) - 1));
     if (!this.connections.get(id)) {
+      this.reservations.delete(id);
       for (const [stripId] of this.strips) if (this.entries.get(stripId)?.owner === id) this.strips.delete(stripId);
     }
     this.changed();
@@ -112,8 +144,10 @@ export class DeviceRegistry {
     tag = tag.trim();
     if (!tag || [...tag].length > 24 || /[\x00-\x1f\x7f]/.test(tag)) throw new DeviceError('Use 1–24 characters without line breaks.');
     if (/^[cl]\d+$/i.test(tag)) throw new DeviceError('C and L number tags are reserved for controllers and LED strips.');
-    if ([...this.entries.values()].some(d => d.id !== record.id && d.tag.toLocaleLowerCase() === tag.toLocaleLowerCase())) throw new DeviceError('That tag is already in use.', 409);
+    if (/^[1-9]\d*$/.test(tag)) this.claimNumber(tag, record.id);
+    else if ([...this.entries.values()].some(d => d.id !== record.id && d.tag.toLocaleLowerCase() === tag.toLocaleLowerCase())) throw new DeviceError('That tag is already in use.', 409);
     record.tag = tag;
+    delete record.reclaimed;
     this.changed(true);
     return record;
   }
