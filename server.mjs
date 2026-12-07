@@ -224,7 +224,8 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
         if (request.headers.origin !== origin) throw new DeviceError('Open this action from the local room.', 403);
         const body = await jsonBody(request);
         if (!body || Object.keys(body).length) throw new DeviceError('Unexpected connection fields.');
-        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ url: access.link(cookieToken(request), origin + '/') }));
+        const url = access.link(access.token(request, false), origin + '/');
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ url }));
         return;
       }
       if (route === '/hosted/session' && request.method === 'POST') {
