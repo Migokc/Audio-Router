@@ -1,8 +1,19 @@
 # Audio Router
 
+English · [Español](README.es.md)
+
 A Windows audio player and LAN website for synchronized colors, phone vibration,
 and controller effects. A Qt Quick desktop manager with a Python engine controls the room; Node.js serves
 the website and sends live updates to connected devices.
+
+## Browser demo
+
+![Recording of a connected room changing color and showing volume and bass levels as a track plays.](docs/assets/live-room.gif)
+
+Contributor-recorded demo from the older `df48e77` source: a generated WAV was
+analyzed on loopback without speaker playback. It demonstrates browser effects;
+the current interface also has a Beat meter. It does not demonstrate physical
+phone vibration, controllers, or LED strips.
 
 ## Setup
 
@@ -157,9 +168,9 @@ Vendor DLLs, firmware, audio files, and device identities are not included.
 
 Phone vibration requires browser support and opting in on each device. Browser
 support varies; keep the page visible for live effects.
-The local website displays separate Volume, Bass and Beat meters. Older hosted
-interfaces still receive resolved track colors and vibration; adding the Beat
-meter to a hosted copy requires publishing the updated static interface.
+The local website and the published GitHub Pages interface display separate
+Volume, Bass and Beat meters. Separately hosted copies need the matching static
+interface assets to show all three meters.
 
 ## Phone-relayed LED strips
 
@@ -210,6 +221,27 @@ The integration follows Chrome’s [Local Network Access guide](https://develope
 BLE RGB packets use the EEA0 service and EE01 characteristic captured from a
 successful MohuanLED session. This is specific to the tested BJ_LED_M protocol,
 not general compatibility with every Bluetooth strip.
+
+## How effects reach devices
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <img src="docs/assets/architecture.svg" alt="Audio samples pass through the Qt manager and analysis engine, then through Node to browsers or through controller workers to hardware." width="560">
+</picture>
+
+The manager combines per-track signals and routing in
+[`manager_core.py`](manager_core.py). [`audio_core.py`](audio_core.py) handles
+track playback and analysis, with callback mixing in [`audio_engine.py`](audio_engine.py).
+[`server.mjs`](server.mjs) streams the resulting room state to browsers.
+Controller motors and lighting use separate workers in
+[`controller_support.py`](controller_support.py). A relayed strip receives its
+own routed colors through Node → the phone browser → Bluetooth; it remains a
+separate device from the phone.
+
+For development, see [Contributing](CONTRIBUTING.md), the
+[setup and testing guide](docs/setup-and-testing.md),
+[maintainer notes](docs/maintainer-notes.md), and the
+[platform roadmap](docs/multiplatform-roadmap.md).
 
 ## Checks
 
