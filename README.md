@@ -261,6 +261,8 @@ The script bundles Qt and its desktop QML controls, installs pinned build tools,
 SHA-256 checksum, collects redistribution notices, and creates a single EXE and
 `SHA256SUMS.txt` in `dist`. Personal settings and identities are never build inputs.
 Build dependencies are separate from normal source-install dependencies.
+The build also executes the generated extraction-screen drawing script and
+checks that the artwork loads and its wheel animates.
 
 The exact EXE can test its bundled website, MP3 decoder, Qt Quick windows, and controller
 subprocess without changing normal settings or sending rumble/LED commands:

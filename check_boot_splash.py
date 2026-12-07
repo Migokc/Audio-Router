@@ -21,6 +21,7 @@ def check(root=Path(__file__).parent):
         canvas = '.root.canvas'
         assert int(window.tk.call('image', 'width', 'splash_image')) == 560
         assert int(window.tk.call('image', 'height', 'splash_image')) == 260
+        assert window.tk.call('splash_image', 'get', 1, 1) != window.tk.call('splash_image', 'get', 118, 130), 'Icon artwork is blank'
         assert window.tk.call(canvas, 'find', 'withtag', 'wheel')
         assert int(window.tk.call('winfo', 'ismapped', canvas)) == 1
         first = int(window.tk.call('set', 'boot_index'))

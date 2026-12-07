@@ -30,6 +30,7 @@ styles = ('fusion', 'imagine', 'material', 'universal', 'fluentwinui3', 'windows
 a.binaries = [entry for entry in a.binaries if Path(entry[0]).name.lower() not in unused
               and not any(Path(entry[0]).name.lower().startswith('qt6quickcontrols2' + style) for style in styles)]
 splash = BootSplash(root, a.binaries, a.datas)
+subprocess.run([sys.executable, str(root / 'check_boot_splash.py')], cwd=root, check=True)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, splash, a.binaries, a.datas, splash.binaries, [],
     name='AudioRouter-Portable-Windows-x64', debug=False,
