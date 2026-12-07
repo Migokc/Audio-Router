@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-hosted="true">
+  <head>
+    <meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src http:; base-uri 'none'; form-action 'none'">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0f0f14">
+    <title>Audio Router · Live Room</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <div class="room">
+      <header>
+        <div class="identity"><span class="brand">AUDIO ROUTER</span><span class="divider">/</span><span>LIVE ROOM</span></div>
+        <button id="connect-room" type="button" hidden>Connect to PC</button>
+        <span id="connection" role="status">CONNECTING</span>
+      </header>
+      <section class="device-bar" aria-label="This device">
+        <form id="device-tag-form">
+          <label for="device-tag">Device tag</label>
+          <input id="device-tag" name="tag" maxlength="24" autocomplete="off" spellcheck="false" disabled>
+          <button id="save-device-tag" type="submit" disabled>Save</button>
+        </form>
+        <span id="device-tag-status" role="status"></span>
+      </section>
+      <main id="stage">
+        <div class="stage-top"><span>SHARED FREQUENCY</span><span id="playback">WAITING FOR AUDIO</span></div>
+        <div class="visual" aria-hidden="true"><div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div><div id="orb"></div></div>
+        <div class="message-wrap"><h1 id="message"></h1></div>
+        <div class="meters">
+          <div class="meter"><div class="meter-label"><span>VOLUME</span><span id="volume-value">00%</span></div><div class="meter-track"><div id="volume-meter"></div></div></div>
+          <div class="meter bass"><div class="meter-label"><span>BASS <small>40–180 Hz</small></span><span id="bass-value">00%</span></div><div class="meter-track"><div id="bass-meter"></div></div></div>
+        </div>
+      </main>
+      <footer>
+        <div class="footer-copy"><span class="footer-title">FEEL THE SIGNAL</span><p id="haptic-status">Enable vibration to feel bass or volume pulses on this device.</p></div>
+        <div class="actions">
+          <div class="action-column"><button id="haptics" type="button" aria-pressed="false">Enable vibration</button><button id="connect-strip" class="secondary" type="button">Connect LED strip</button></div>
+          <button id="fullscreen" class="secondary" type="button">Fullscreen</button>
+        </div>
+      </footer>
+      <section class="strip-panel" aria-label="LED strips">
+        <p id="strip-status" role="status">Pair a BJ_LED_M strip to relay its own color signal.</p>
+        <div id="strip-devices"></div>
+
+      </section>
+      <p class="room-note">Audio plays on the host’s routed speakers. This screen receives live visuals and optional vibration.</p>
+    </div>
+  </body>
+</html>
