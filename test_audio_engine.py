@@ -1,6 +1,8 @@
 """Playback regressions; no real audio devices are opened by these tests."""
 import threading
 import ctypes
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,6 +14,12 @@ from audio_engine import Group, Voice, SilentVoice, Output, PlaybackHub
 
 
 class PlaybackTests(unittest.TestCase):
+    def test_opening_the_audio_engine_does_not_eagerly_load_scipy(self):
+        result = subprocess.run([sys.executable, '-c',
+            "import sys, audio_engine; sys.exit(1 if 'scipy' in sys.modules else 0)"],
+            capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, 'Opening the manager eagerly imports the resampler')
+
     def test_replaying_an_unchanged_file_reuses_decoded_audio(self):
         player = audio_player.Player(lambda _: None)
         with TemporaryDirectory() as directory:
