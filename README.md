@@ -75,7 +75,7 @@ the editor overrides these with its detected address through environment variabl
   without playing an additional audible copy.
 - **For:** chooses color, phone vibration, and controller rumble. **At:** chooses
   the devices affected. Browser devices can edit their own tags on the website;
-  controllers receive tags such as `c1` and `c2`.
+  controllers receive tags such as `C1` and `C2`.
 - Set the main 0% and 100% colors, or enable **Custom colors** on a track.
   Multiple color tracks targeting one device blend according to signal strength.
 - Use **Play All** for synchronized file starts. The shared timeline uses the
@@ -100,6 +100,54 @@ Vendor DLLs, firmware, audio files, and device identities are not included.
 Phone vibration requires browser support and opting in on each device. Browser
 support varies; keep the page visible for live effects.
 
+## Phone-relayed LED strips
+
+BJ_LED_M strips can use an Android phone as the Bluetooth relay. The phone
+keeps its own visuals and vibration. Strips appear separately as **L1**, **L2**,
+etc. in each track’s **At:** dropdown. **LED stips** in the PC editor sets the
+strip color Min/Max response range, independently of controllers. Main and
+track-specific 0%/100% colors, track purposes and signal offsets apply normally.
+
+The intended setup uses current **Chrome on Android**, with phone and PC on the
+same Wi-Fi. Open the PC room on the phone, tap **Connect LED strip** below the
+vibration toggle, then **Connect to PC** on the hosted interface and allow local
+network access. Tap **Connect LED strip** again and choose **BJ_LED_M**. Keep the
+page visible and MohuanLED disconnected. The first Bluetooth connection can
+take about 30 seconds. Disconnect from any previous test page before pairing.
+
+No certificate installation is needed. Only the static interface is publicly
+hosted; it needs internet to load. Live text, audio levels and commands go
+directly to the PC over the LAN. The PC server still accepts only its configured
+subnet. A two-minute, single-use connection link preserves this phone’s identity;
+the hosted tab can access only its own device and strips. Connection credentials
+stay in that tab’s session storage, outside URLs sent to the host. Bluetooth and
+local-network permissions can be changed in Chrome’s site settings.
+
+The hosted interface is available at [Audio Router](https://migokc.github.io/Audio-Router/).
+Open it through **Connect LED strip** in your local room so it receives the
+connection link for your PC. USB is not required for normal use.
+The regular HTTP room continues to work without hosting or internet access.
+Older browsers that lack the local-network mixed-content exemption cannot use
+the hosted relay; the regular room remains available for visuals.
+
+To prepare the static files without publishing them:
+
+```powershell
+.\build_web.ps1
+```
+
+Only the six interface assets and `.nojekyll` go into `build/hosted-ui`; no room
+settings, identities, Python code or server files are included. Publish that
+folder as a static site only after testing and approval. For a separately hosted
+copy, set `AUDIO_ROUTER_WEB_URL` before starting Audio Router. The server accepts
+cross-origin requests only from that URL’s exact HTTPS origin. An HTTP localhost
+URL is allowed for USB development previews; public HTTP origins are rejected.
+
+The integration follows Chrome’s [Local Network Access guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access).
+BLE RGB packets use the EEA0 service and EE01 characteristic captured from a
+successful MohuanLED session. This is specific to the tested BJ_LED_M protocol,
+not general compatibility with every Bluetooth strip.
+
 ## Checks
 
 The project uses Python's standard unittest runner and Node's built-in test
@@ -111,7 +159,7 @@ tests open local sockets and require the configured LAN address on the host.
 node --check server.mjs
 node --check app.js
 .\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led
-node --test server.test.mjs device_registry.test.mjs
+npm test
 ```
 
 Desktop checks require an interactive Windows desktop:

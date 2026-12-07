@@ -51,6 +51,12 @@ def smoke_test(report_path):
             with opener.open(url + 'state', timeout=3) as response:
                 assert json.load(response)['text'] == 'Hello World!'
             result['website'] = True
+            for asset in ('strip_relay.mjs', 'room_client.mjs'):
+                with opener.open(url + asset, timeout=3) as response:
+                    assert response.status == 200
+            with opener.open(url + 'health', timeout=3) as response:
+                assert json.load(response)['stripRelay'] == 2
+            result['hosted_relay_assets'] = True
             mp3 = root / 'decoder.mp3'
             sf.write(mp3, np.sin(np.arange(4800) * 0.05).astype('float32') * 0.1, 48000, format='MP3')
             player = Player(lambda _: None)

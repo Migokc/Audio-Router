@@ -30,6 +30,66 @@ class DropOverlayTest(unittest.TestCase):
 
 
 class RoomGuiTest(unittest.TestCase):
+    def test_strip_thresholds_and_L_destination_survive_reload_independently(self):
+        strip_id = 'strip:11111111-1111-4111-8111-111111111111'
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom(); app.withdraw()
+                try:
+                    app.color_range.set_minimum(0.1)
+                    app.strip_color_range.set_minimum(0.2)
+                    app.strip_color_range.set_maximum(0.6)
+                    app.strip_color_range.set_minimum(1)
+                    self.assertEqual(app.strip_color_range.get(), (0.59, 0.6))
+                    app.strip_color_range.set_minimum(0.2)
+                    app.tracks[0].device_selector.set_devices([{'id': strip_id, 'kind': 'strip', 'tag': 'L1', 'connected': True}])
+                    app.tracks[0].device_selector.set_selected([strip_id])
+                    app.apply()
+                    saved = json.loads(state_path.read_text())
+                    self.assertEqual(saved['led_strip'], {'color_min': 0.2, 'color_max': 0.6})
+                    self.assertEqual(saved['reactive']['color_min'], 0.1)
+                    self.assertEqual(saved['track_targets'][0], [strip_id])
+                finally: app.close()
+                restored = editor.AudioRoom(); restored.withdraw()
+                try:
+                    self.assertEqual(restored.strip_color_range.get(), (0.2, 0.6))
+                    self.assertEqual(restored.tracks[0].targets, [strip_id])
+                finally: restored.close()
+
+    def test_strip_gets_its_own_offset_signal_and_palette_while_phone_keeps_its_signal(self):
+        strip_id, phone_id = 'strip:11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+        with TemporaryDirectory() as directory:
+            state_path = Path(directory) / 'settings.json'
+            state_path.write_text(json.dumps({'text': '', 'background': '#000000', 'background_high': '#ffffff'}), encoding='utf-8')
+            with patch.object(editor, 'STATE_FILE', state_path), patch.object(editor, 'AUDIO_FILE', Path(directory) / 'audio.json'), patch.object(editor.AudioRoom, 'ensure_server', lambda self: None):
+                app = editor.AudioRoom(); app.withdraw()
+                try:
+                    app._add_track()
+                    app.sensitivity.set(1); app.signal_offset.set(200)
+                    app.strip_color_range.set_minimum(0.2); app.strip_color_range.set_maximum(0.6)
+                    devices = [{'id': strip_id, 'kind': 'strip', 'tag': 'L1', 'connected': True}, {'id': phone_id, 'kind': 'browser', 'tag': '1', 'connected': True}]
+                    app.device_catalog.devices = app.device_catalog.known = devices
+                    for row, target in zip(app.tracks, (strip_id, phone_id)):
+                        row.device_selector.set_devices(devices); row.device_selector.set_selected([target])
+                        row.purpose_selector.set_selected(['color']); row._player.state = 'playing'
+                    strip = app.tracks[0]
+                    strip.custom_low.set('#0000ff'); strip.custom_high.set('#ff0000'); strip.custom_colors.set(True)
+                    app.apply(); app.last_device_refresh = app.last_tick = 10
+                    for moment in (10, 10.2):
+                        for row, level in zip(app.tracks, (0.083, 0.323)): row._player.audio_meter = (level, level, moment)
+                        with patch('editor.time.monotonic', return_value=moment): app.tick_audio()
+                        metrics = json.loads(editor.AUDIO_FILE.read_text())
+                        if moment == 10: self.assertFalse(metrics['playing'])
+                    purple = editor.rgb(metrics['devices'][strip_id]['color'])
+                    self.assertLessEqual(abs(purple[0] - 128), 1)
+                    self.assertEqual(purple[1], 0)
+                    self.assertLessEqual(abs(purple[2] - 128), 1)
+                    self.assertAlmostEqual(metrics['devices'][phone_id]['volume'], 0.8)
+                    self.assertNotIn('color', metrics['devices'][phone_id])
+                finally: app.close()
+
     def test_test_pulse_starts_with_rumble_on_the_first_frame(self):
         with TemporaryDirectory() as directory:
             state_path = Path(directory) / 'settings.json'

@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, watch } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DeviceRegistry, DeviceError } from './device_registry.mjs';
+import { DeviceRegistry, DeviceError, MAX_DEVICES } from './device_registry.mjs';
+import { HostedAccess, cookieToken } from './hosted_access.mjs';
 
 // The editor supplies the host's detected LAN address and actual subnet.
 export const host = process.env.AUDIO_ROUTER_HOST || '192.168.0.243';
@@ -45,6 +46,11 @@ export function validateState(value) {
     if (!Number.isFinite(minimum) || !Number.isFinite(maximum) || minimum < 0 || maximum > 1 || maximum - minimum < 0.01 - 1e-9) throw new Error('Color thresholds must stay at least 1% apart.');
     result.reactive = { mode: r.mode, haptics: r.haptics, sensitivity: r.sensitivity, threshold: r.threshold, signal_offset_ms: r.signal_offset_ms ?? 0, color_min: minimum, color_max: maximum };
   }
+  if (value.led_strip !== undefined) {
+    const { color_min: minimum, color_max: maximum } = value.led_strip || {};
+    if (![minimum, maximum].every(Number.isFinite) || minimum < 0 || maximum > 1 || maximum - minimum < 0.01 - 1e-9) throw new Error('Invalid LED strip color range.');
+    result.led_strip = { color_min: minimum, color_max: maximum };
+  }
   return result;
 }
 
@@ -77,10 +83,6 @@ export function validateAudio(value) {
   return result;
 }
 
-function cookieToken(request) {
-  return (request.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('live_room_device='))?.slice(17);
-}
-
 async function jsonBody(request) {
   if ((request.headers['content-type'] || '').split(';')[0].trim() !== 'application/json') throw new DeviceError('Expected JSON.', 415);
   const chunks = [];
@@ -95,12 +97,14 @@ async function jsonBody(request) {
 }
 
 export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? join(process.env.AUDIO_ROUTER_DATA_DIR, 'website-state.json') : fileURLToPath(new URL('./website-state.json', import.meta.url)),
-  audioPath = join(dirname(statePath), '.audio-state.json') } = {}) {
+  audioPath = join(dirname(statePath), '.audio-state.json'), hostedUrl } = {}) {
   const assets = new Map([
     ['/', [readFileSync(new URL('./index.html', import.meta.url)), 'text/html; charset=utf-8']],
     ['/app.js', [readFileSync(new URL('./app.js', import.meta.url)), 'text/javascript; charset=utf-8']],
     ['/style.css', [readFileSync(new URL('./style.css', import.meta.url)), 'text/css; charset=utf-8']],
     ['/reactive.mjs', [readFileSync(new URL('./reactive.mjs', import.meta.url)), 'text/javascript; charset=utf-8']],
+    ['/room_client.mjs', [readFileSync(new URL('./room_client.mjs', import.meta.url)), 'text/javascript; charset=utf-8']],
+    ['/strip_relay.mjs', [readFileSync(new URL('./strip_relay.mjs', import.meta.url)), 'text/javascript; charset=utf-8']],
   ]);
   assets.set('/index.html', assets.get('/'));
   function readState() {
@@ -110,6 +114,7 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
   }
   let state = readState();
   const registry = new DeviceRegistry(dirname(statePath));
+  const access = new HostedAccess(registry, hostedUrl);
   const viewers = new Set();
   const clients = new Map();
   const frame = () => `data: ${JSON.stringify(state)}\n\n`;
@@ -119,6 +124,8 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
   let deviceAudio = null;
   let lastAudio = 0;
   const audioFrame = id => `event: audio\ndata: ${JSON.stringify(deviceAudio === null ? audio : deviceAudio[id] || silence())}\n\n`;
+  const stripsFrame = id => `event: strips\ndata: ${JSON.stringify(Object.fromEntries(registry.stripsFor(id).map(strip => [strip.id,
+    deviceAudio === null ? audio : deviceAudio[strip.id] || silence()]))) }\n\n`;
   const deviceFrame = id => `event: device\ndata: ${JSON.stringify(registry.public(registry.entries.get(id)))}\n\n`;
   function broadcast(data) {
     for (const viewer of viewers) {
@@ -129,12 +136,16 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
   function broadcastAudio() {
     for (const viewer of viewers) {
       if (viewer.writableLength > 65536) viewer.destroy();
-      else viewer.write(audioFrame(clients.get(viewer)));
+      else {
+        viewer.write(audioFrame(clients.get(viewer)));
+        viewer.write(stripsFrame(clients.get(viewer)));
+      }
     }
   }
   registry.onChange = () => {
     for (const viewer of viewers) viewer.write(deviceFrame(clients.get(viewer)));
     broadcast(`event: devices\ndata: ${JSON.stringify(registry.devices())}\n\n`);
+    for (const viewer of viewers) viewer.write(stripsFrame(clients.get(viewer)));
   };
   registry.refreshControllers();
   let reloadTimer;
@@ -151,10 +162,10 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
           const nextAudio = validateAudio(payload);
           let nextDevices = null;
           if (payload.devices !== undefined) {
-            if (!payload.devices || typeof payload.devices !== 'object' || Array.isArray(payload.devices) || Object.keys(payload.devices).length > 132) throw new Error('Invalid device audio.');
+            if (!payload.devices || typeof payload.devices !== 'object' || Array.isArray(payload.devices) || Object.keys(payload.devices).length > MAX_DEVICES) throw new Error('Invalid device audio.');
             nextDevices = Object.create(null);
             for (const [id, packet] of Object.entries(payload.devices)) {
-              if (!/^[a-f0-9-]{36}$/.test(id) && !/^controller:[0-3]$/.test(id)) throw new Error('Invalid destination.');
+              if (!/^[a-f0-9-]{36}$/.test(id) && !/^controller:[0-3]$/.test(id) && !/^strip:[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid destination.');
               nextDevices[id] = validateAudio(packet);
             }
           }
@@ -193,15 +204,43 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
     }
   }, 250);
   const controllerPresence = setInterval(() => registry.refreshControllers(), 1000);
-  const server = http.createServer(async (request, response) => {
+  const stripPresence = setInterval(() => registry.refreshStrips(), 1000);
+  const handler = async (request, response) => {
     if (!isAllowed(request.socket.remoteAddress)) {
       response.writeHead(403).end();
       return;
     }
     const route = request.url;
+    const scheme = request.socket.encrypted ? 'https' : 'http';
+    const origin = `${scheme}://${request.headers.host}`;
+    let hostname;
+    try { hostname = new URL(origin).hostname; } catch { response.writeHead(400).end(); return; }
+    if (hostname !== host && !(host === '127.0.0.1' && hostname === 'localhost')) { response.writeHead(403).end(); return; }
+    let cross;
+    try {
+      cross = access.inspect(request, response, origin);
+      if (response.writableEnded) return;
+      if (route === '/hosted/link' && request.method === 'POST') {
+        if (request.headers.origin !== origin) throw new DeviceError('Open this action from the local room.', 403);
+        const body = await jsonBody(request);
+        if (!body || Object.keys(body).length) throw new DeviceError('Unexpected connection fields.');
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ url: access.link(cookieToken(request), origin + '/') }));
+        return;
+      }
+      if (route === '/hosted/session' && request.method === 'POST') {
+        if (!cross) throw new DeviceError('Open this action from the hosted interface.', 403);
+        const session = access.exchange(await jsonBody(request));
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(session));
+        return;
+      }
+    } catch (error) {
+      response.writeHead(error.status || 500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ error: error.status ? error.message : 'Could not connect the hosted interface.' }));
+      return;
+    }
+    const token = access.token(request, cross);
     if (route === '/health' && request.method === 'GET') {
       const instance = createHash('sha256').update(dirname(statePath).replaceAll('\\', '/').toLowerCase()).digest('hex').slice(0, 24);
-      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ instance }));
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ instance, stripRelay: 2, hostedUrl: access.url }));
       return;
     }
     if (route === '/devices' && request.method === 'GET') {
@@ -210,20 +249,32 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
     }
     if ((route === '/device' || route === '/device/tag') && request.method === 'POST') {
       try {
-        if (request.headers.origin !== `http://${request.headers.host}`) throw new DeviceError('This action must come from this website.', 403);
+        if (!cross && request.headers.origin !== origin) throw new DeviceError('This action must come from this website.', 403);
         const body = await jsonBody(request);
         let record;
         if (route === '/device') {
           if (!body || Array.isArray(body) || Object.keys(body).length) throw new DeviceError('Unexpected registration fields.');
-          record = registry.obtain(cookieToken(request));
-          response.setHeader('Set-Cookie', `live_room_device=${record.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+          record = registry.obtain(token);
+          if (!cross) response.setHeader('Set-Cookie', `live_room_device=${record.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
         } else {
           if (!body || Array.isArray(body) || Object.keys(body).length !== 1 || !Object.hasOwn(body, 'tag')) throw new DeviceError('Only your own tag can be edited.');
-          record = registry.rename(cookieToken(request), body.tag);
+          record = registry.rename(token, body.tag);
         }
         response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(registry.public(record)));
       } catch (error) {
         response.writeHead(error.status || 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.status ? error.message : 'Could not update the device.' }));
+      }
+      return;
+    }
+    if (['/strip/connect', '/strip/heartbeat', '/strip/disconnect'].includes(route) && request.method === 'POST') {
+      try {
+        if (!cross && request.headers.origin !== origin) throw new DeviceError('This action must come from this website.', 403);
+        const body = await jsonBody(request);
+        const method = route === '/strip/connect' ? 'connectStrip' : route === '/strip/heartbeat' ? 'heartbeatStrip' : 'disconnectStrip';
+        const strip = registry[method](token, body);
+        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(strip));
+      } catch (error) {
+        response.writeHead(error.status || 500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: error.status ? error.message : 'Could not update the LED relay.' }));
       }
       return;
     }
@@ -239,15 +290,16 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
     response.setHeader('X-Content-Type-Options', 'nosniff');
     if (route === '/events') {
       let record;
-      try { record = registry.obtain(cookieToken(request)); }
+      try { record = registry.obtain(token); }
       catch (error) { response.writeHead(error.status || 500).end(); return; }
-      response.setHeader('Set-Cookie', `live_room_device=${record.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+      if (!cross) response.setHeader('Set-Cookie', `live_room_device=${record.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
       if (request.method === 'HEAD') return response.end();
       registry.attach(record.id);
       response.write(frame());
       response.write(deviceFrame(record.id));
       response.write(audioFrame(record.id));
+      response.write(stripsFrame(record.id));
       viewers.add(response);
       clients.set(response, record.id);
       response.on('close', () => { viewers.delete(response); clients.delete(response); registry.detach(record.id); });
@@ -262,13 +314,17 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
       'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     response.end(request.method === 'HEAD' ? undefined : content);
-  });
-  server.on('connection', socket => {
-    socket.setKeepAlive(true, 15000);
-    if (!isAllowed(socket.remoteAddress)) socket.destroy();
-  });
-  server.requestTimeout = 10000;
-  server.headersTimeout = 10000;
+  };
+  function configure(server) {
+    server.on('connection', socket => {
+      socket.setKeepAlive(true, 15000);
+      if (!isAllowed(socket.remoteAddress)) socket.destroy();
+    });
+    server.requestTimeout = 10000;
+    server.headersTimeout = 10000;
+    return server;
+  }
+  const server = configure(http.createServer(handler));
   server.on('close', () => {
     watcher.close();
     clearTimeout(reloadTimer);
@@ -276,6 +332,7 @@ export function createServer({ statePath = process.env.AUDIO_ROUTER_DATA_DIR ? j
     clearInterval(heartbeat);
     clearInterval(staleAudio);
     clearInterval(controllerPresence);
+    clearInterval(stripPresence);
   });
   return server;
 }
@@ -286,7 +343,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(`Could not start the local website: ${error.message}`);
     process.exitCode = 1;
   });
-  server.listen(port, host, () => {
+  server.listen(port, host, async () => {
     const ready = { host, port: server.address().port, subnet };
     if (process.env.AUDIO_ROUTER_DATA_DIR) writeFileSync(join(process.env.AUDIO_ROUTER_DATA_DIR, '.server-ready.json'), JSON.stringify(ready));
     console.log(`Audio Router is available at http://${host}:${ready.port}`);

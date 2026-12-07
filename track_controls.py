@@ -78,6 +78,8 @@ class DeviceChecklist(tk.Menubutton):
             label = device['tag']
             if device.get('kind') == 'controller' and not label.startswith('XInput '):
                 label += f' · XInput {device["index"] + 1}' if 'index' in device else ' · controller'
+            elif device.get('kind') == 'strip':
+                label += ' · LED strip'
             if not device.get('connected'):
                 label += ' (offline)'
             self.menu.add_checkbutton(label=label, variable=variable, command=lambda key=key: self.toggle_device(key))

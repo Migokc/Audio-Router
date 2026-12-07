@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { DeviceRegistry } from './device_registry.mjs';
 import { createServer, host } from './server.mjs';
 
-test('tags survive reconnects; controllers get c tags; public files contain no credentials', async t => {
+test('tags survive reconnects; controllers get C tags; public files contain no credentials', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'room-tags-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const registry = new DeviceRegistry(directory);
@@ -21,7 +21,7 @@ test('tags survive reconnects; controllers get c tags; public files contain no c
   assert.equal(registry.obtain(first.token).tag, 'Drum phone');
   await writeFile(registry.controllerPath, JSON.stringify({ updated: Date.now(), devices: [{ id: 'controller:2', index: 2, rumble: true, led: false }] }));
   registry.refreshControllers();
-  assert.equal(registry.devices().find(d => d.kind === 'controller').tag, 'c1');
+  assert.equal(registry.devices().find(d => d.kind === 'controller').tag, 'C1');
   const projection = await readFile(registry.projectionPath, 'utf8');
   assert.ok(!projection.includes(first.token));
   assert.ok(!projection.includes('token'));

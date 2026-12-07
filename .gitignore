@@ -11,6 +11,7 @@ __pycache__/
 .device-registry.json
 .connected-devices.json
 .controller-devices.json*
+.tls/
 website-state.json
 node_modules/
 .env

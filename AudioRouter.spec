@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, co
 root = Path(SPECPATH)
 datas = [(str(root / name), '.') for name in (
     'server.mjs', 'device_registry.mjs', 'index.html', 'style.css', 'app.js',
-    'reactive.mjs', 'website-state.example.json')]
+    'reactive.mjs', 'strip_relay.mjs', 'room_client.mjs', 'hosted_access.mjs', 'website-state.example.json')]
 datas += [(str(root / 'build/runtime/node.exe'), 'runtime'), (str(root / 'build/licenses'), 'licenses')]
 datas += collect_data_files('tkinterdnd2')
 binaries = collect_dynamic_libs('pyaudiowpatch')

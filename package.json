@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check server.mjs",
-    "test": "node --test server.test.mjs device_registry.test.mjs"
+    "test": "node --test server.test.mjs device_registry.test.mjs strip_registry.test.mjs strip_relay.test.mjs strip_server.test.mjs room_client.test.mjs hosted_access.test.mjs",
+    "build:web": "powershell -NoProfile -File ./build_web.ps1"
   }
 }

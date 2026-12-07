@@ -1,5 +1,12 @@
 import { defaults, reaction, blendColor, Haptics, clamp } from './reactive.mjs';
+import { RoomClient } from './room_client.mjs';
+import { stripControls } from './strip_relay.mjs';
 
+const client = new RoomClient({ hosted: document.documentElement.dataset.hosted === 'true' });
+// Remove the one-time code from history and any copied URL immediately.
+if (client.hosted && client.room) history.replaceState(null, '', location.pathname + location.search + '#' + new URLSearchParams({ room: client.room + '/' }));
+const connectButton = document.getElementById('connect-room');
+connectButton.hidden = !client.hosted;
 const stage = document.getElementById('stage');
 const message = document.getElementById('message');
 const connection = document.getElementById('connection');
@@ -24,6 +31,9 @@ let visual = 0;
 let previousFrame = 0;
 let displayColor = [26, 26, 36];
 let lastPalette = '';
+let stripRange = { color_min: 0, color_max: 1 };
+const strips = stripControls({ button: document.getElementById('connect-strip'), status: document.getElementById('strip-status'),
+  list: document.getElementById('strip-devices'), api: (path, body) => client.post(path, body), client });
 const supportsVibration = typeof navigator.vibrate === 'function';
 const haptics = new Haptics(duration => supportsVibration && navigator.vibrate(duration));
 
@@ -67,9 +77,7 @@ tagForm.addEventListener('submit', async event => {
   event.preventDefault();
   tagSave.disabled = true;
   try {
-    const response = await fetch('/device/tag', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag: tagInput.value }) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    const result = await client.post('/device/tag', { tag: tagInput.value });
     tagInput.value = result.tag;
     tagStatus.textContent = 'Tag saved';
     tagStatus.classList.remove('error');
@@ -79,44 +87,46 @@ tagForm.addEventListener('submit', async event => {
   } finally { tagSave.disabled = false; }
 });
 
+let connecting = false;
 async function connectDevice() {
-try {
-  const response = await fetch('/device', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  showDevice(result);
-  tagStatus.textContent = '';
-} catch (error) {
-  tagStatus.textContent = error.message;
-  tagStatus.classList.add('error');
-  setTimeout(connectDevice, 3000);
-  return;
+  if (connecting) return;
+  connecting = true; connectButton.disabled = true;
+  try {
+    showDevice(await client.register()); tagStatus.textContent = '';
+    client.start({
+      onOpen() {
+        connection.textContent = 'LIVE · LOCAL'; connection.classList.add('connected');
+        connectButton.hidden = true;
+      },
+      onError(error) {
+        connection.textContent = 'RECONNECTING'; connection.classList.remove('connected');
+        audio.playing = false; audio.color_playing = false; audio.color = audio.palette?.low;
+        if (supportsVibration) navigator.vibrate(0);
+        tagStatus.textContent = error.message;
+        if (client.hosted) connectButton.hidden = false;
+      },
+      onEvent(name, data) {
+        const value = JSON.parse(data);
+        if (name === 'message') {
+          message.textContent = value.text; background = value.background;
+          backgroundHigh = value.background_high ?? '#ffffff';
+          settings = { ...defaults, ...value.reactive };
+          stripRange = value.led_strip || { color_min: 0, color_max: 1 };
+          if (haptics.enabled) hapticStatus.textContent = `Vibration on · following ${settings.haptics}. Keep this page visible.`;
+        } else if (name === 'audio') { audio = value; lastAudio = performance.now(); }
+        else if (name === 'device') showDevice(value);
+        else if (name === 'strips') strips.setPackets(value);
+      },
+    });
+  } catch (error) {
+    tagStatus.textContent = error.message + (client.hosted ? ' Keep the PC app open, use the same Wi-Fi, and allow local network access in Chrome.' : '');
+    tagStatus.classList.add('error');
+    if (!client.hosted) setTimeout(connectDevice, 3000);
+  } finally { connecting = false; connectButton.disabled = false; }
 }
-const updates = new EventSource('/events');
-updates.onopen = () => { connection.textContent = 'LIVE · LOCAL'; connection.classList.add('connected'); };
-updates.onerror = () => {
-  connection.textContent = 'RECONNECTING';
-  connection.classList.remove('connected');
-  audio.playing = false;
-  audio.color_playing = false;
-  audio.color = audio.palette?.low;
-  if (supportsVibration) navigator.vibrate(0);
-};
-updates.onmessage = event => {
-  const state = JSON.parse(event.data);
-  message.textContent = state.text;
-  background = state.background;
-  backgroundHigh = state.background_high ?? '#ffffff';
-  settings = { ...defaults, ...state.reactive };
-  if (haptics.enabled) hapticStatus.textContent = `Vibration on · following ${settings.haptics}. Keep this page visible.`;
-};
-updates.addEventListener('audio', event => {
-  audio = JSON.parse(event.data);
-  lastAudio = performance.now();
-});
-updates.addEventListener('device', event => showDevice(JSON.parse(event.data)));
-}
-connectDevice();
+connectButton.addEventListener('click', connectDevice);
+if (!client.hosted) connectDevice();
+window.addEventListener('pagehide', () => client.stop());
 
 function render(now) {
   const elapsed = Math.min(100, now - previousFrame || 16);
@@ -147,6 +157,7 @@ function render(now) {
   bassValue.textContent = `${Math.round(current.bass * 100).toString().padStart(2, '0')}%`;
   playback.textContent = current.playing ? (current.tracks ? `${current.tracks} TRACK${current.tracks === 1 ? '' : 'S'} PLAYING` : 'TEST PULSE') : 'WAITING FOR AUDIO';
   haptics.update(current, settings, now, !document.hidden);
+  strips.render(now, settings, background, backgroundHigh, stripRange);
   requestAnimationFrame(render);
 }
 requestAnimationFrame(render);

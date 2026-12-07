@@ -20,6 +20,7 @@ from controller_support import ControllerBridge, DEFAULT_CONTROLLER, validate_co
 from controller_groups import ControllerGroups
 from device_routing import ConnectedDevices, route_device
 from color_tools import mix_color
+from strip_settings import DEFAULT_STRIP, validate_strip
 from app_runtime import DATA_DIR, RESOURCE_DIR, initialize_data, detect_network, node_executable, server_environment, instance_id
 
 DIRECTORY = DATA_DIR
@@ -41,7 +42,7 @@ def atomic_json(path, state):
             time.sleep(0.005 * (attempt + 1))
 
 
-def save_state(text, background, reactive=None, background_high='#ffffff', controller=None, track_routes=None, track_sources=None, track_targets=None, track_colors=None):
+def save_state(text, background, reactive=None, background_high='#ffffff', controller=None, track_routes=None, track_sources=None, track_targets=None, track_colors=None, led_strip=None):
     if len(text) > 10000:
         raise ValueError('Text must be 10,000 characters or fewer.')
     rgb(background)
@@ -49,6 +50,7 @@ def save_state(text, background, reactive=None, background_high='#ffffff', contr
     reactive = reactive or dict(DEFAULTS)
     remap_color(0, reactive.get('color_min', 0), reactive.get('color_max', 1))
     state = {'text': text, 'background': background.lower(), 'background_high': background_high.lower(), 'reactive': reactive, 'controller': validate_config(controller or dict(DEFAULT_CONTROLLER))}
+    state['led_strip'] = validate_strip(DEFAULT_STRIP if led_strip is None else led_strip)
     if track_routes is not None:
         if not isinstance(track_routes, list) or len(track_routes) > 128 or any(not isinstance(route, list) or any(key not in PURPOSES for key in route) for route in track_routes):
             raise ValueError('Invalid per-track purposes.')
@@ -58,7 +60,7 @@ def save_state(text, background, reactive=None, background_high='#ffffff', contr
             raise ValueError('Invalid per-track source settings.')
         state['track_sources'] = track_sources
     if track_targets is not None:
-        if not isinstance(track_targets, list) or any(not isinstance(targets, list) or any(not isinstance(key, str) or (key != '*' and not re.fullmatch(r'[a-f0-9-]{36}|controller:[0-3]', key)) for key in targets) for targets in track_targets):
+        if not isinstance(track_targets, list) or any(not isinstance(targets, list) or any(not isinstance(key, str) or (key != '*' and not re.fullmatch(r'[a-f0-9-]{36}|controller:[0-3]|strip:[a-f0-9-]{36}', key)) for key in targets) for targets in track_targets):
             raise ValueError('Invalid track destinations.')
         state['track_targets'] = track_targets
     if track_colors is not None:
@@ -79,6 +81,8 @@ class AudioRoom(player.App):
         self.settings['reactive'] = {**DEFAULTS, **self.settings.get('reactive', {})}
         self.settings.setdefault('background_high', '#ffffff')
         self.settings['controller'] = {**DEFAULT_CONTROLLER, **self.settings.get('controller', {})}
+        self.settings['led_strip'] = validate_strip({**DEFAULT_STRIP, **self.settings.get('led_strip', {})})
+        self.pairing_info = {}
         self.controller_bridge = ControllerBridge(DIRECTORY / '.controller-light-backup.json')
         self.controller_signature = None
         self.device_catalog = ConnectedDevices(STATE_FILE.parent, atomic_json)
@@ -123,8 +127,10 @@ class AudioRoom(player.App):
         self.tabs.pack(fill='x', padx=18, pady=(12, 0), before=self._scroll)
         self.website_tab = tk.Frame(self.tabs, bg=p.PANEL)
         self.controller_tab = tk.Frame(self.tabs, bg=p.PANEL)
+        self.strip_tab = tk.Frame(self.tabs, bg=p.PANEL)
         self.tabs.add(self.website_tab, text='Website & signal')
         self.tabs.add(self.controller_tab, text='Controller options')
+        self.tabs.add(self.strip_tab, text='LED stips')
         panel = tk.Frame(self.website_tab, bg=p.PANEL, padx=16, pady=14)
         panel.pack(fill='both', expand=True)
         panel.columnconfigure(0, weight=3)
@@ -193,12 +199,51 @@ class AudioRoom(player.App):
         self.button(actions, 'Test pulse', p.SEEK_CLR, self.test_pulse).pack(side='left')
         self.site_url_label = tk.StringVar(value=self.site_url)
         tk.Label(monitor, textvariable=self.site_url_label, bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S).pack(anchor='w', pady=(10, 0))
+        self.pairing_status = tk.StringVar(value='LED pairing: preparing…')
+        tk.Label(monitor, textvariable=self.pairing_status, bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S).pack(anchor='w', pady=(5, 0))
+        self.button(monitor, 'LED pairing details', p.SEEK_CLR, self.show_pairing_details).pack(anchor='w', pady=(6, 0))
         self.status = tk.StringVar(value='Connecting…')
         tk.Label(panel, textvariable=self.status, bg=p.PANEL, fg=p.PLAY_CLR, font=p.FONT_S, anchor='w').grid(row=2, column=0, columnspan=3, sticky='ew', pady=(12, 0))
         tk.Label(panel, text='Audio plays on routed speakers. Phones follow the signal. Tap Enable vibration on each supported phone.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, anchor='w').grid(row=3, column=0, columnspan=3, sticky='ew', pady=(4, 0))
         self.build_controller_tab()
+        self.build_strip_tab()
         for variable in (self.background, self.background_high, self.mode, self.haptics, self.sensitivity, self.threshold, self.signal_offset, self.led_enabled, self.rumble_enabled, self.rumble_slot, self.rumble_gain, self.rumble_threshold, self.controller_grouped):
             variable.trace_add('write', lambda *_: self.schedule_save())
+
+    def build_strip_tab(self):
+        p = player
+        frame = tk.Frame(self.strip_tab, bg=p.PANEL, padx=24, pady=18)
+        frame.pack(fill='both', expand=True)
+        tk.Label(frame, text='LED STRIP COLOR RANGE', bg=p.PANEL, fg=p.PLAY_CLR, font=p.FONT_H).pack(anchor='w')
+        tk.Label(frame, text='Min → 0% color · Max → 100% color\nL devices use the main or track colors, with their own input range.\nPair on the phone below Enable vibration; choose the L tag in At:.', bg=p.PANEL, fg=p.SUBTEXT, font=p.FONT_S, justify='left').pack(anchor='w', pady=(10, 14))
+        config = self.settings['led_strip']
+        self.strip_color_range = ColorRange(frame, config['color_min'], config['color_max'], self.schedule_save)
+        self.strip_color_range.pack(fill='x')
+
+    def reactive_for_device(self, device_id):
+        if device_id.startswith('strip:'):
+            return {**self.settings['reactive'], **self.settings['led_strip']}
+        if device_id.startswith('controller:'):
+            return controller_reactive(self.settings['controller'], int(device_id.split(':')[1]), self.settings['reactive'])
+        return self.settings['reactive']
+
+    def show_pairing_details(self):
+        dialog = tk.Toplevel(self)
+        dialog.title('Local LED pairing')
+        dialog.configure(bg=player.PANEL)
+        details = (f"Phone room: {self.site_url}\n\n"
+            'On the phone, open the room and tap Connect LED strip below Enable vibration. '
+            'It opens the hosted HTTPS interface. Tap Connect to PC and allow local network access, '
+            'then tap Connect LED strip and choose BJ_LED_M. No certificate installation is needed.\n\n'
+            'Keep the phone on the PC’s Wi-Fi with this page visible and MohuanLED disconnected. '
+            'Each strip appears separately as L1, L2, etc. in the tracks’ At: list. '
+            'The phone keeps its own visuals and vibration.\n\n'
+            'The hosted page needs internet to load; live signals stay on your local network. '
+            'Use current Chrome on Android. The hosted interface must be published before this setup link works.')
+        text = tk.Text(dialog, width=76, height=18, wrap='word', bg=player.PANEL, fg=player.TEXT, font=player.FONT_S, relief='flat', padx=18, pady=18)
+        text.insert('1.0', details)
+        text.configure(state='disabled')
+        text.pack(fill='both', expand=True)
 
     def build_controller_tab(self):
         p = player
@@ -345,9 +390,10 @@ class AudioRoom(player.App):
                 row._player.signal_offset_ms = offset
             controller = {'led_enabled': self.led_enabled.get(), 'rumble_enabled': self.rumble_enabled.get(), 'index': int(self.rumble_slot.get()) - 1, 'gain': self.rumble_gain.get(), 'threshold': self.rumble_threshold.get(),
                 'grouped': self.controller_grouped.get(), 'groups': self.controller_groups.snapshot()}
+            strip_minimum, strip_maximum = self.strip_color_range.get()
             self.settings = save_state(self.text.get('1.0', 'end-1c'), self.background.get(), reactive, self.background_high.get(), controller,
                 [list(row.purposes) for row in self.tracks], [{'realtime': row.realtime.get(), 'speaker': row.var_dev1.get()} for row in self.tracks],
-                [row.targets for row in self.tracks], [row.colors for row in self.tracks])
+                [row.targets for row in self.tracks], [row.colors for row in self.tracks], {'color_min': strip_minimum, 'color_max': strip_maximum})
             for swatch, color in zip(self.color_swatches, [self.settings['background'], self.settings['background_high']]):
                 swatch.configure(bg=color)
             active = controller['led_enabled'] or controller['rumble_enabled']
@@ -399,7 +445,7 @@ class AudioRoom(player.App):
                      'purposes': row.purposes, 'targets': row.targets, 'colors': row.colors} for row in self.tracks]
         metrics = route_levels(readings, now)
         metrics['devices'] = {device['id']: route_device(readings, device['id'],
-            controller_reactive(self.settings['controller'], int(device['id'].split(':')[1]), self.settings['reactive']) if device['kind'] == 'controller' else self.settings['reactive'],
+            self.reactive_for_device(device['id']),
             self.settings['background'], self.settings['background_high'], now) for device in self.device_catalog.devices}
         offset = self.settings['reactive']['signal_offset_ms']
         for row in self.tracks:
@@ -415,13 +461,14 @@ class AudioRoom(player.App):
         target = color_response(metrics, reactive)
         color_input = min(1, metrics.get(reactive['mode'], 0) * reactive['sensitivity']) if metrics['playing'] and reactive['mode'] != 'off' else 0
         self.color_range.set_level(color_input)
+        self.strip_color_range.set_level(max((min(1, packet.get(reactive['mode'], 0) * reactive['sensitivity']) for device_id, packet in metrics.get('devices', {}).items() if device_id.startswith('strip:') and packet.get('playing') and reactive['mode'] != 'off'), default=0))
         self.color_range_status.set(f'Color input {color_input:.0%} → output {target:.0%}')
         smoothing = 1 - math.exp(-(now - self.last_tick) / 0.1)
         self.color_level += (target - self.color_level) * smoothing
         packets = metrics.get('devices', {})
         amounts, colors = {}, {}
         for device_id, packet in packets.items():
-            device_reactive = controller_reactive(self.settings['controller'], int(device_id.split(':')[1]), reactive) if device_id.startswith('controller:') else reactive
+            device_reactive = self.reactive_for_device(device_id)
             value = color_response(packet, device_reactive)
             previous = self.device_color_levels.get(device_id, 0)
             amounts[device_id] = previous + (value - previous) * smoothing
@@ -462,11 +509,13 @@ class AudioRoom(player.App):
         try:
             with self.opener.open(self.site_url + 'health', timeout=0.3) as response:
                 health = json.load(response)
-            if health.get('instance') != instance_id(STATE_FILE.parent):
+            if health.get('instance') != instance_id(STATE_FILE.parent) or health.get('stripRelay') != 2:
                 if self.starting:
                     raise OSError('Another app is using the website port.')
                 self.advance_server_port()
                 return
+            self.pairing_info = health
+            self.pairing_status.set('LED pairing: hosted interface · Chrome on Android')
             return
         except (OSError, ValueError) as error:
             if isinstance(error, urllib.error.HTTPError) and not self.starting:
