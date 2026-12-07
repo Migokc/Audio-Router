@@ -90,7 +90,7 @@ AppWindow {
             anchors.fill: parent; anchors.margins: 11; spacing: 3
             RowLayout {
                 Layout.fillWidth: true
-                ActionButton { text: "Play all"; onClicked: manager.transport("play") }
+                ActionButton { text: "Play all"; enabled: !manager.audioPending; onClicked: manager.transport("play") }
                 ActionButton { text: "Pause all"; onClicked: manager.transport("pause") }
                 ActionButton { text: "Stop all"; onClicked: manager.transport("stop") }
                 Item { Layout.fillWidth: true }

@@ -96,13 +96,14 @@ class ManagerObject(QObject):
         self.timer.start()
 
     tracks = Property('QVariantList', lambda self: list(self._tracks.values()), notify=tracksChanged)
-    speakers = Property('QVariantList', lambda self: self.core.speakers, constant=True)
+    speakers = Property('QVariantList', lambda self: self.core.speakers, notify=devicesChanged)
+    audioPending = Property(bool, lambda self: self.core.audio_pending, notify=devicesChanged)
     settings = Property('QVariantMap', lambda self: {k: v for k, v in self.core.settings.items() if k in ('text', 'background', 'background_high', 'reactive', 'controller', 'led_strip', 'master_gain')}, notify=settingsChanged)
     devices = Property('QVariantList', lambda self: self.core.catalog.known, notify=devicesChanged)
     controllers = Property('QVariantList', lambda self: [d for d in self.core.catalog.known if d.get('kind') == 'controller'], notify=devicesChanged)
     controllerGroups = Property('QVariantList', lambda self: self.core.settings['controller']['groups'], notify=settingsChanged)
     status = Property(str, lambda self: self.core.status, notify=statusChanged)
-    roomUrl = Property(str, lambda self: self.core.site_url, notify=metersChanged)
+    roomUrl = Property(str, lambda self: 'Finding local network…' if self.core.network_pending else self.core.site_url, notify=metersChanged)
     controllerStatus = Property(str, lambda self: self.core.bridge.status, notify=metersChanged)
     meters = Property('QVariantMap', lambda self: {k: self.core.metrics.get(k, 0) for k in ('volume', 'bass', 'beat')}, notify=metersChanged)
     position = Property(float, lambda self: self.core.position, notify=metersChanged)
@@ -189,6 +190,10 @@ class ManagerObject(QObject):
 
     @Slot()
     def openRoom(self):
+        if self.core.network_pending:
+            self.core.status = 'Local network discovery is still running.'
+            self.statusChanged.emit()
+            return
         QDesktopServices.openUrl(QUrl(self.core.site_url))
 
     @Slot()

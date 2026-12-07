@@ -13,6 +13,8 @@ from app_runtime import DATA_DIR, RESOURCE_DIR, initialize_data, node_executable
 
 
 def smoke_test(report_path):
+    from early_feedback import feedback
+    early_loading = feedback.is_alive()
     import numpy as np
     import soundfile as sf
     import sounddevice as sd
@@ -22,6 +24,9 @@ def smoke_test(report_path):
     from controller_support import ControllerBridge, DEFAULT_CONTROLLER
     from unittest.mock import patch
     result = {'frozen': bool(getattr(sys, 'frozen', False)), 'python': sys.version.split()[0]}
+    result['early_loading_window'] = early_loading
+    if result['frozen'] and not early_loading:
+        raise RuntimeError('The pre-extraction loading window did not start')
     result['settings_in_roaming'] = DATA_DIR == Path(os.environ.get('APPDATA', '')) / 'AudioRouter' if result['frozen'] else None
     process = bridge = app = qt_bridge = engine = boot = None
     with TemporaryDirectory(prefix='Audio Router smoke ') as directory:
@@ -171,6 +176,8 @@ def main():
         from startup import run_manager
         raise SystemExit(run_manager())
     except Exception:
+        from early_feedback import feedback
+        feedback.close()
         import traceback
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         error_file = DATA_DIR / 'startup-error.log'

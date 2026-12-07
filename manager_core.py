@@ -13,7 +13,7 @@ import time
 import urllib.request
 from uuid import uuid4
 
-import sounddevice as sd
+from audio_backend import sd
 from audio_core import Player, RealtimePlayer, get_output_devices, device_label, ANALYSIS_ONLY
 from audio_engine import PLAYBACK_HUB
 from audio_features import route_levels, SignalDelay, color_response
@@ -61,7 +61,7 @@ class Track:
 
 class Manager:
     def __init__(self, directory=DATA_DIR, *, audio_devices=None, bridge=None, catalog=None,
-                 network=None, run_server=True, run_hardware=True, progress=None):
+                 network=None, run_server=True, run_hardware=True, progress=None, defer_discovery=False):
         report = progress or (lambda _message: None)
         report('Reading room settings…')
         self.directory = Path(directory)
@@ -79,8 +79,17 @@ class Manager:
         self.settings.setdefault('background_high', '#ffffff')
         self.master_gain = self.settings.get('master_gain', 1.0)
         report('Finding audio outputs…')
-        self.audio_devices = get_output_devices() if audio_devices is None else audio_devices
+        self.audio_pending = defer_discovery and audio_devices is None
+        self.network_pending = defer_discovery and network is None
+        self.audio_error = ''
+        self.discovery_results = SimpleQueue()
+        self.discovery_threads = {}
+        self.audio_devices = [] if self.audio_pending else (get_output_devices() if audio_devices is None else audio_devices)
         self.speakers = [ANALYSIS_ONLY] + [device_label(*item) for item in self.audio_devices]
+        if self.audio_pending:
+            stored = self.settings.get('manager_tracks', self.settings.get('track_sources', []))
+            self.speakers += list(dict.fromkeys(item['speaker'] for item in stored
+                if isinstance(item, dict) and item.get('speaker') and item['speaker'] not in self.speakers))
         report('Finding controllers…')
         self.bridge = bridge or ControllerBridge(self.directory / '.controller-light-backup.json')
         self.catalog = catalog or ConnectedDevices(self.directory, atomic_json)
@@ -92,7 +101,7 @@ class Manager:
         self.network_error = ''
         report('Checking local network…')
         try:
-            self.host, self.subnet = network or detect_network()
+            self.host, self.subnet = ('127.0.0.1', '127.0.0.1/32') if self.network_pending else (network or detect_network())
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             self.host, self.subnet = '127.0.0.1', '127.0.0.1/32'
             self.network_error = str(error)
@@ -120,6 +129,60 @@ class Manager:
         self.save()
         report('Starting controller workers…')
         self._sync_bridge()
+        if self.audio_pending:
+            self._discover('audio', get_output_devices)
+        if self.network_pending:
+            self._discover('network', detect_network)
+        self._discovery_status()
+
+    def _discover(self, kind, operation):
+        def work():
+            try: result, error = operation(), ''
+            except Exception as exc: result, error = None, str(exc)
+            if not self.closed: self.discovery_results.put((kind, result, error))
+        thread = threading.Thread(target=work, name='AudioRouter-' + kind, daemon=True)
+        self.discovery_threads[kind] = thread
+        thread.start()
+
+    def _discovery_status(self):
+        pending = []
+        if self.audio_pending: pending.append('audio outputs')
+        if self.network_pending: pending.append('local network')
+        if pending: self.status = 'Finding ' + ' and '.join(pending) + '…'
+        elif self.audio_error or self.network_error: self.status = self.audio_error or self.network_error
+
+    def drain_discovery(self):
+        while not self.discovery_results.empty():
+            kind, result, error = self.discovery_results.get()
+            if kind == 'audio':
+                self.audio_pending, self.audio_error = False, error
+                if not error:
+                    self.audio_devices = result
+                    self.speakers = [ANALYSIS_ONLY] + [device_label(*item) for item in result]
+                    for track in self.tracks:
+                        previous = track.config['speaker']
+                        if track.auto_speaker:
+                            track.config['speaker'] = self.speakers[1] if len(self.speakers) > 1 else ANALYSIS_ONLY
+                        elif previous not in self.speakers and previous != ANALYSIS_ONLY:
+                            name = previous.split('] ', 1)[-1]
+                            track.config['speaker'] = next((device_label(*d) for d in result if d[1] == name), previous)
+                        track.auto_speaker = False
+                    self.save()
+                    for track in self.tracks: self.on_change('track', track.id)
+                else:
+                    for track in self.tracks:
+                        if track.auto_speaker:
+                            track.config['speaker'] = ANALYSIS_ONLY
+                            track.auto_speaker = False
+                            self.on_change('track', track.id)
+            else:
+                self.network_pending, self.network_error = False, error
+                if not error:
+                    self.host, self.subnet = result
+                    self.last_server_check = -math.inf
+            self.status = 'Ready'
+            self._discovery_status()
+            self.on_change('devices')
 
     @property
     def site_url(self):
@@ -154,6 +217,8 @@ class Manager:
                     realtime=False, gain=1.0, offset_ms=0, purposes=list(PURPOSES), targets=['*'],
                     colors={'enabled': False, 'low': self.settings['background'], 'high': self.settings['background_high']}, signals=dict(DEFAULT_SIGNALS))
         item.update(deepcopy(config or {}))
+        auto_speaker = self.audio_pending and not (config or {}).get('speaker')
+        if auto_speaker: item['speaker'] = ''
         if not isinstance(item['id'], str) or not re.fullmatch(r'[a-f0-9-]{36}', item['id']):
             item['id'] = str(uuid4())
         if any(t.id == item['id'] for t in self.tracks):
@@ -164,6 +229,7 @@ class Manager:
         validate_signals(item['signals'])
         item['tuning'] = validate_tuning(item.get('tuning', {}))
         track = Track(item)
+        track.auto_speaker = auto_speaker
         self.tracks.append(track)
         self._apply_gain(track)
         if item['path'] and Path(item['path']).is_file():
@@ -293,6 +359,7 @@ class Manager:
         if key in ('speaker', 'realtime'):
             track.stop()
         track.config = candidate
+        if key == 'speaker': track.auto_speaker = False
         self._apply_gain(track)
         self.delay = SignalDelay()
         if key == 'offset_ms' and candidate['path']:
@@ -391,6 +458,8 @@ class Manager:
         def fail(message):
             track.error = message
             raise ValueError(message)
+        if self.audio_pending:
+            fail('Audio outputs are still loading. Please wait a moment.')
         if track.loading and not track.config['realtime']:
             fail(f'{track.config["name"]}: audio is still loading.')
         if track.config['realtime']:
@@ -496,6 +565,7 @@ class Manager:
     def tick(self, now=None):
         if self.closed: return
         now = time.monotonic() if now is None else now
+        self.drain_discovery()
         self.drain_loads()
         if now - self.last_catalog >= 0.5:
             if self.catalog.refresh(now, self.bridge.led_connected, self.settings['controller']['index'], self.bridge.led_indices):
@@ -536,7 +606,7 @@ class Manager:
             atomic_json(self.audio_path, metrics); self.last_metrics = metrics
 
     def ensure_server(self):
-        if self.network_error: return
+        if self.network_error or self.network_pending: return
         def next_port():
             if self.server is not None:
                 self.server.terminate()

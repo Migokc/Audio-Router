@@ -11,9 +11,12 @@ the website and sends live updates to connected devices.
 Download **AudioRouter-Portable-Windows-x64.exe** from
 [GitHub Releases](https://github.com/Migokc/Audio-Router/releases/latest) and run it
 on Windows 10/11 x64. Python, Node.js, and FFmpeg do not need to be installed.
-The first launch unpacks the bundled runtime and can take a little longer.
-After extraction, a loading window shows the app icon, an animated wheel and
-the current startup stage while audio/device discovery runs in the background.
+An animated loading window starts during EXE extraction, before Python or Qt
+loads. The manager then opens while audio outputs and the local network finish
+loading in the background. Playback becomes available when audio discovery
+finishes; the footer shows the current stage. Unused Qt themes are omitted to
+reduce extraction work. The first launch also prepares the cached Node.js
+runtime and can take longer than later launches.
 
 Settings, device identities, and logs are saved in **`%APPDATA%\AudioRouter`**
 (`AppData\Roaming\AudioRouter`). Updating or moving the EXE preserves these files.
@@ -265,6 +268,16 @@ subprocess without changing normal settings or sending rumble/LED commands:
 ```powershell
 .\dist\AudioRouter-Portable-Windows-x64.exe --smoke-test "$env:TEMP\AudioRouter-smoke.json"
 ```
+
+With build dependencies installed, measure startup using disposable settings
+and check that the EXE contains the early loading window:
+
+```powershell
+.\.venv\Scripts\python.exe check_startup.py .\dist\AudioRouter-Portable-Windows-x64.exe
+```
+
+The check opens an isolated room with no effects enabled, measures when its
+manager initializes, then stops its own process tree. Settings stay untouched.
 
 The supplied artwork lives in `assets`. To regenerate the resized PNG and
 multi-size Windows ICO from replacement source images:

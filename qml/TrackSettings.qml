@@ -46,7 +46,7 @@ AppWindow {
                 RowLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18
                     Label { text: "Spk" }
-                    ComboBox { Layout.fillWidth: true; model: manager.speakers; currentIndex: Math.max(0, manager.speakers.indexOf(root.track.speaker)); onActivated: root.track.setValue("speaker", currentText) }
+                    ComboBox { Layout.fillWidth: true; enabled: !manager.audioPending; displayText: manager.audioPending ? "Finding audio outputs…" : currentText; model: manager.speakers; currentIndex: Math.max(0, manager.speakers.indexOf(root.track.speaker)); onActivated: root.track.setValue("speaker", currentText) }
                 }
                 CheckBox { text: "Realtime · capture Spk"; Layout.leftMargin: 12; checked: root.track.realtime; onToggled: root.track.setValue("realtime", checked) }
                 Label { text: "Realtime uses the selected speaker instead of the file. File selection and the file offset are inactive while it is on."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; wrapMode: Text.Wrap; color: "#8e8a9f" }
@@ -60,7 +60,7 @@ AppWindow {
                 Label { text: "Negative file offsets insert silence. This is separate from the room’s outgoing signal offset."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; wrapMode: Text.Wrap; color: "#8e8a9f"; font.pixelSize: 11 }
                 RowLayout {
                     Layout.leftMargin: 18; Layout.rightMargin: 18
-                    ActionButton { text: "Play"; onClicked: root.track.transport("play") }
+                    ActionButton { text: "Play"; enabled: !manager.audioPending; onClicked: root.track.transport("play") }
                     ActionButton { text: "Pause / resume"; onClicked: root.track.transport("pause") }
                     ActionButton { text: "Stop"; onClicked: root.track.transport("stop") }
                 }

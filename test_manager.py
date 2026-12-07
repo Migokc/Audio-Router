@@ -32,6 +32,43 @@ def make_manager(directory):
 
 
 class ManagerTests(unittest.TestCase):
+    def test_deferred_discovery_opens_before_audio_and_network_finish_and_preserves_speakers(self):
+        audio_started, network_started = threading.Event(), threading.Event()
+        audio_release, network_release = threading.Event(), threading.Event()
+        def audio():
+            audio_started.set()
+            if not audio_release.wait(5): raise RuntimeError('Audio test timed out')
+            return [(7, 'Speakers · WASAPI')]
+        def network():
+            network_started.set()
+            if not network_release.wait(5): raise RuntimeError('Network test timed out')
+            return '192.168.5.10', '192.168.5.0/24'
+        with TemporaryDirectory() as folder:
+            state = Path(folder) / 'website-state.json'
+            state.write_text(json.dumps({'text':'', 'background':'#000000', 'background_high':'#ffffff',
+                'track_sources':[{'speaker':'[3] Speakers · WASAPI','realtime':False}]}), encoding='utf-8')
+            with patch('manager_core.get_output_devices',side_effect=audio), patch('manager_core.detect_network',side_effect=network):
+                core = Manager(folder, bridge=FakeBridge(), catalog=FakeCatalog(), run_server=False, run_hardware=False, defer_discovery=True)
+                try:
+                    self.assertTrue(audio_started.wait(2)); self.assertTrue(network_started.wait(2))
+                    self.assertTrue(core.audio_pending and core.network_pending)
+                    self.assertEqual(core.tracks[0].config['speaker'],'[3] Speakers · WASAPI')
+                    self.assertEqual(core.tracks[1].config['speaker'],'')
+                    with self.assertRaisesRegex(ValueError, 'still loading'): core.play_track(core.tracks[0].id)
+                    with patch('manager_core.node_executable',side_effect=AssertionError('Started before network discovery')):
+                        core.ensure_server()
+                    network_release.set(); core.discovery_threads['network'].join(2); core.drain_discovery()
+                    self.assertFalse(core.network_pending); self.assertTrue(core.audio_pending)
+                    self.assertEqual(core.host,'192.168.5.10')
+                    audio_release.set(); core.discovery_threads['audio'].join(2); core.drain_discovery()
+                    self.assertFalse(core.audio_pending)
+                    self.assertEqual(core.tracks[0].config['speaker'],'[7] Speakers · WASAPI')
+                    self.assertEqual(core.tracks[1].config['speaker'],'[7] Speakers · WASAPI')
+                finally:
+                    audio_release.set(); network_release.set()
+                    for thread in core.discovery_threads.values(): thread.join(2)
+                    core.close()
+
     def setUp(self):
         self.folder = TemporaryDirectory()
         self.core = make_manager(self.folder.name)

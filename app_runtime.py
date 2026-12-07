@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from zipfile import ZipFile
 from functools import lru_cache
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -48,15 +49,35 @@ def node_executable(directory=DATA_DIR):
         if not node:
             raise OSError('Node.js is missing. Run Setup.ps1, or download the portable EXE.')
         return Path(node)
+    archive = RESOURCE_DIR / 'runtime' / 'node-runtime.zip'
     bundled = RESOURCE_DIR / 'runtime' / 'node.exe'
-    expected = hashlib.sha256(bundled.read_bytes()).digest()
+    if archive.exists():
+        digest = (RESOURCE_DIR / 'runtime' / 'node-runtime.sha256').read_text(encoding='ascii').strip()
+        if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+            raise OSError('The bundled runtime checksum is invalid.')
+        expected = bytes.fromhex(digest)
+    else:
+        expected = hashlib.sha256(bundled.read_bytes()).digest()
     cache_root = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData/Local'))) / 'AudioRouter' if Path(directory) == DATA_DIR else Path(directory)
     cached = cache_root / 'runtime' / expected.hex()[:16] / 'node.exe'
     cached.parent.mkdir(parents=True, exist_ok=True)
     if not cached.exists() or hashlib.sha256(cached.read_bytes()).digest() != expected:
         temporary = cached.with_name(f'node.{os.getpid()}.tmp')
-        shutil.copyfile(bundled, temporary)
-        os.replace(temporary, cached)
+        try:
+            if archive.exists():
+                with ZipFile(archive) as zipped:
+                    entry = zipped.getinfo('node.exe')
+                    if entry.file_size > 256 * 1024 * 1024:
+                        raise OSError('The bundled runtime is too large.')
+                    with zipped.open(entry) as source, temporary.open('wb') as output:
+                        shutil.copyfileobj(source, output)
+            else:
+                shutil.copyfile(bundled, temporary)
+            if hashlib.sha256(temporary.read_bytes()).digest() != expected:
+                raise OSError('The bundled runtime failed its integrity check.')
+            os.replace(temporary, cached)
+        finally:
+            temporary.unlink(missing_ok=True)
     return cached
 
 

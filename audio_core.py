@@ -3,7 +3,7 @@ import threading
 import os
 import time
 import numpy as np
-import sounddevice as sd
+from audio_backend import sd
 import soundfile as sf
 from audio_engine import PLAYBACK_HUB, SilentVoice, AudioThread
 from audio_features import measure_features, signal_block, BeatDetector

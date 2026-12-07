@@ -54,6 +54,9 @@ Rectangle {
             Layout.fillWidth: true
             Label { text: "Spk"; color: "#a7a3bf" }
             ComboBox {
+                objectName: "speaker-" + root.track.trackId
+                enabled: !manager.audioPending
+                displayText: manager.audioPending ? "Finding audio outputs…" : currentText
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 model: manager.speakers
                 currentIndex: Math.max(0, manager.speakers.indexOf(root.track.speaker))
@@ -62,7 +65,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            ActionButton { text: "Play"; Layout.fillWidth: true; fill: "#326b55"; hoverFill: "#3c8065"; enabled: !root.track.loading; onClicked: root.track.transport("play") }
+            ActionButton { objectName: "play-" + root.track.trackId; text: "Play"; Layout.fillWidth: true; fill: "#326b55"; hoverFill: "#3c8065"; enabled: !root.track.loading && !manager.audioPending; onClicked: root.track.transport("play") }
             ActionButton { text: root.track.state === "paused" ? "Resume" : "Pause"; Layout.fillWidth: true; onClicked: root.track.transport("pause") }
             ActionButton { text: "Stop"; Layout.fillWidth: true; onClicked: root.track.transport("stop") }
         }

@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication, QFont, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
+from early_feedback import feedback
 
 ROOT = Path(__file__).resolve().parent
 _configured = False
@@ -47,6 +48,7 @@ class LoadingScreen(QObject):
         if not self.engine.rootObjects():
             raise RuntimeError('The loading window could not open.\n' + '\n'.join(self.errors))
         self.window = self.engine.rootObjects()[0]
+        self.window.frameSwapped.connect(feedback.close)
 
     status = Property(str, lambda self: self._status, notify=statusChanged)
     busy = Property(bool, lambda self: self._busy, notify=busyChanged)
@@ -58,6 +60,7 @@ class LoadingScreen(QObject):
 
     @Slot()
     def finish(self):
+        feedback.close()
         if self._busy:
             self._busy = False
             self.busyChanged.emit()
@@ -67,7 +70,7 @@ class LoadingScreen(QObject):
 def initialize_manager(report):
     report('Loading audio engine…')
     from manager_core import Manager
-    core = Manager(progress=report)
+    core = Manager(progress=report, defer_discovery=True)
     try:
         report('Starting local website…')
         if core.run_server:

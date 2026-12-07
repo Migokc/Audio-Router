@@ -20,7 +20,7 @@ def inspect_package(path):
             'exe_bytes': path.stat().st_size}
 
 
-def measure(path):
+def measure(path, native=False, hold=0, start_delay=0):
     build = (Path(__file__).parent / 'build').resolve()
     build.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix='startup-check-', dir=build, ignore_cleanup_errors=True) as folder:
@@ -32,6 +32,8 @@ def measure(path):
                'TEMP': str(temporary), 'TMP': str(temporary), 'QT_QPA_PLATFORM': 'offscreen',
                'QT_QPA_FONTDIR': str(Path(os.environ['SystemRoot']) / 'Fonts')}
         ready = root / 'roaming' / 'AudioRouter' / '.editor.pid'
+        if native: env.pop('QT_QPA_PLATFORM', None)
+        if start_delay: time.sleep(start_delay)
         started = time.perf_counter()
         process = subprocess.Popen([str(path)], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
@@ -39,7 +41,11 @@ def measure(path):
                 if process.poll() is not None: raise RuntimeError(f'EXE exited before opening: {process.returncode}')
                 if time.perf_counter() - started > 45: raise TimeoutError('Manager did not initialize within 45 seconds')
                 time.sleep(0.02)
-            return round(time.perf_counter() - started, 3)
+            elapsed = round(time.perf_counter() - started, 3)
+            if hold:
+                print(f'Manager ready in {elapsed}s; holding test window for inspection.', flush=True)
+                time.sleep(hold)
+            return elapsed
         finally:
             server_pid = root / 'roaming' / 'AudioRouter' / '.server.pid'
             if server_pid.exists():
@@ -58,10 +64,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('exe', type=Path)
     parser.add_argument('--baseline', action='store_true')
+    parser.add_argument('--native', action='store_true', help='Use native Windows rendering for visual inspection')
+    parser.add_argument('--hold', type=int, choices=range(0, 61), default=0, help='Keep the isolated manager open for this many seconds')
+    parser.add_argument('--start-delay', type=int, choices=range(0, 21), default=0)
     args = parser.parse_args()
     path = args.exe.resolve(strict=True)
     report = inspect_package(path)
-    report['manager_ready_seconds'] = measure(path)
+    report['manager_ready_seconds'] = measure(path, args.native, args.hold, args.start_delay)
     print(json.dumps(report, indent=2))
     if not args.baseline and not report['early_loading_screen']:
         raise SystemExit('FAIL: no loading screen can appear during EXE extraction')

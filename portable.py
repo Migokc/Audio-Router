@@ -9,5 +9,7 @@ if __name__ == '__main__':
     if sys.stderr is None:
         sys.stderr = open(os.devnull, 'w')
     multiprocessing.freeze_support()
+    from early_feedback import feedback
+    feedback.update('Loading interface...')
     from portable_entry import main
     main()

@@ -6,14 +6,34 @@ import threading
 import time
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from PySide6.QtCore import QObject, QCoreApplication, QEvent
 from PySide6.QtGui import QIcon
 from PySide6.QtTest import QSignalSpy, QTest
 from startup import Bootstrap, create_shell, ROOT
 from test_manager import make_manager
+from early_feedback import EarlyFeedback
 
 
 class StartupTests(unittest.TestCase):
+    def test_early_indicator_stays_open_until_qt_has_rendered_and_closes_once(self):
+        class Native:
+            calls = []
+            def is_alive(self): return True
+            def update_text(self, value): self.calls.append(value)
+            def close(self): self.calls.append('closed')
+        native = Native()
+        feedback = EarlyFeedback(native)
+        feedback.update('Opening\ninterface')
+        self.assertEqual(native.calls, ['AR:Opening interface'])
+        with patch('startup.feedback', feedback):
+            self.boot = Bootstrap(lambda _report: None)
+            self.assertFalse(feedback.closed)
+            QTest.qWait(80)
+            self.assertTrue(feedback.closed)
+            self.boot.screen.finish()
+        self.assertEqual(native.calls.count('closed'), 1)
+
     def setUp(self):
         self.app = create_shell()
         self.folder = TemporaryDirectory()

@@ -17,6 +17,17 @@ from test_manager import make_manager
 
 
 class QtManagerTests(unittest.TestCase):
+    def test_audio_discovery_disables_play_and_refreshes_speaker_controls(self):
+        track = self.core.tracks[0]
+        self.core.audio_pending = True
+        self.bridge.devicesChanged.emit(); self.app.processEvents()
+        self.assertFalse(self.item('speaker-'+track.id).isEnabled())
+        self.assertFalse(self.item('play-'+track.id).isEnabled())
+        self.core.audio_pending = False
+        self.bridge.devicesChanged.emit(); self.app.processEvents()
+        self.assertTrue(self.item('speaker-'+track.id).isEnabled())
+        self.assertTrue(self.item('play-'+track.id).isEnabled())
+
     def setUp(self):
         self.folder = TemporaryDirectory()
         self.core = make_manager(self.folder.name)

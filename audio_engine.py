@@ -8,8 +8,14 @@ import time
 from weakref import WeakKeyDictionary
 
 import numpy as np
-import sounddevice as sd
-from scipy.signal import resample_poly
+from audio_backend import sd
+
+
+def resample_poly(*args, **kwargs):
+    # Loading the manager does not need the large SciPy signal package. The
+    # output-preparation worker imports it only for a rate conversion.
+    from scipy.signal import resample_poly as implementation
+    return implementation(*args, **kwargs)
 
 
 class AudioThread:

@@ -1,4 +1,6 @@
 import json
+import hashlib
+from zipfile import ZipFile, BadZipFile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +12,36 @@ from audio_player import Player
 
 
 class PortableTests(unittest.TestCase):
+    def test_compressed_node_is_verified_and_cached_without_reopening_the_archive(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets, data = root / 'assets', root / 'data'
+            runtime = assets / 'runtime'; runtime.mkdir(parents=True)
+            archive = runtime / 'node-runtime.zip'
+            trusted = b'verified Node executable'
+            (runtime / 'node-runtime.sha256').write_text(hashlib.sha256(trusted).hexdigest())
+            with ZipFile(archive, 'w') as zipped: zipped.writestr('node.exe', trusted)
+            with patch.object(app_runtime, 'RESOURCE_DIR', assets), patch.object(app_runtime, 'FROZEN', True):
+                node = app_runtime.node_executable(data)
+                self.assertEqual(node.read_bytes(), trusted)
+                archive.write_bytes(b'Not a zip file')
+                self.assertEqual(app_runtime.node_executable(data), node)
+                node.write_bytes(b'Corrupted cache')
+                with self.assertRaises(BadZipFile): app_runtime.node_executable(data)
+                with ZipFile(archive, 'w') as zipped: zipped.writestr('node.exe', trusted)
+                self.assertEqual(app_runtime.node_executable(data).read_bytes(), trusted)
+
+    def test_untrusted_compressed_node_never_replaces_the_cached_runtime(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / 'assets/runtime'; runtime.mkdir(parents=True)
+            (runtime / 'node-runtime.sha256').write_text(hashlib.sha256(b'trusted').hexdigest())
+            with ZipFile(runtime / 'node-runtime.zip', 'w') as zipped: zipped.writestr('node.exe', b'altered')
+            with patch.object(app_runtime, 'RESOURCE_DIR', root / 'assets'), patch.object(app_runtime, 'FROZEN', True):
+                with self.assertRaises(OSError): app_runtime.node_executable(root / 'data')
+            self.assertEqual(list((root / 'data').rglob('*.tmp')), [])
+            self.assertEqual(list((root / 'data').rglob('node.exe')), [])
+
     def test_frozen_settings_use_roaming_and_source_settings_stay_local(self):
         with TemporaryDirectory() as directory:
             roaming = Path(directory) / 'AppData/Roaming'
