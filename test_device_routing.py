@@ -165,6 +165,20 @@ class DeviceRoutingTests(unittest.TestCase):
         self.assertEqual(other['volume'], 0)
         self.assertFalse(route_device([reading(targets=[])], PHONE, SETTINGS, '#000000', '#ffffff', 1.1)['playing'])
 
+    def test_track_inputs_work_on_older_viewers_without_enabling_custom_colors(self):
+        from signal_controls import TrackEffects
+        source = reading(volume=0.8)
+        source.update(bass=0.2, beat=0.25, signals={'color': 'beat', 'vibration': 'beat', 'rumble': 'bass'})
+        processed = TrackEffects().prepare(source, 1.1, 1)
+        packet = route_device([processed], PHONE, SETTINGS, '#000000', '#ffffff', 1.1)
+        # The released browser consumes resolved RGB and vibration_* aliases.
+        self.assertEqual(packet.get('color'), '#404040')
+        self.assertEqual(packet['vibration_volume'], 0.25)
+        self.assertEqual(packet['vibration_bass'], 0.25)
+        custom = {**processed, 'colors': {'enabled': True, 'low': '#000000', 'high': '#ffffff'}}
+        self.assertEqual(packet['color'], route_device([custom], PHONE, SETTINGS, '#000000', '#ffffff', 1.1)['color'])
+        self.assertGreater(packet['volume'], packet['beat'])
+
     def test_custom_palette_reaches_its_own_endpoints_and_blends_tracks(self):
         palette = {'enabled': True, 'low': '#112233', 'high': '#ff5500'}
         low = route_device([reading(volume=0, colors=palette)], PHONE, SETTINGS, '#000000', '#ffffff', 1.1)
