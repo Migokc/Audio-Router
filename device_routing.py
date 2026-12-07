@@ -24,10 +24,19 @@ def weighted_color(colors, weights):
 def route_device(readings, device_id, settings, low, high, now):
     selected = [reading for reading in readings if targets_device(reading, device_id)]
     packet = route_levels(selected, now)
+    if 'vibration_level' in packet:
+        # Released viewers select one of these aliases using the old shared
+        # input. Both must carry the already-resolved per-track vibration.
+        packet['vibration_volume'] = packet['vibration_bass'] = packet['vibration_level']
     packet['rumble_assigned'] = any('rumble' in r['purposes'] for r in selected)
     colored = [r for r in selected if 'color' in r['purposes']]
     packet['color_assigned'] = bool(colored)
     if not any(r.get('colors', {}).get('enabled') for r in colored):
+        if colored:
+            # Resolve the shared palette as well; custom colors only choose
+            # endpoints, never whether per-track signal settings take effect.
+            packet['color'] = mix_color(low, high, color_response(packet, settings))
+            packet['palette'] = {'low': low, 'high': high}
         return packet
     colors, lows, highs, strengths = [], [], [], []
     for reading in colored:

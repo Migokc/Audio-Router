@@ -190,7 +190,7 @@ class DeviceRoutingTests(unittest.TestCase):
         blended = route_device([red, blue], PHONE, SETTINGS, '#000000', '#ffffff', 1.1)
         self.assertEqual(blended['color'], '#800080')
         main = route_device([reading()], PHONE, SETTINGS, '#123456', '#abcdef', 1.1)
-        self.assertNotIn('color', main)
+        self.assertEqual(main['color'], '#abcdef')
         delay = SignalDelay()
         frame = {**high, 'devices': {PHONE: high}}
         delay.apply(frame, 200, 1)
