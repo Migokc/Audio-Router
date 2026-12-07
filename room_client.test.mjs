@@ -2,6 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomClient, localRoom, readEvents } from './room_client.mjs';
 
+test('local room identity survives a new visit when its cookie is missing', async () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const credential = 'a'.repeat(64);
+  const calls = [];
+  const options = { location: { origin: 'http://192.168.1.2:8000', hash: '' }, storage,
+    fetcher: async (_url, request) => { calls.push(request); return Response.json({ id: 'same-phone', credential }); } };
+  await new RoomClient(options).register();
+  await new RoomClient(options).register();
+  assert.equal(calls[1].headers.Authorization, 'Bearer ' + credential);
+});
+
 test('the browser fetch function is called with its Window receiver', async () => {
   function browserFetch() {
     if (this !== globalThis) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");

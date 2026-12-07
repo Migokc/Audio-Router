@@ -7,6 +7,36 @@ import { once } from 'node:events';
 import { DeviceRegistry } from './device_registry.mjs';
 import { createServer, host } from './server.mjs';
 
+test('offline numeric tags can be reclaimed without changing either routing identity', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'room-reclaim-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const registry = new DeviceRegistry(directory);
+  const old = registry.obtain(); registry.attach(old.id); registry.detach(old.id);
+  const phone = registry.obtain(); registry.attach(phone.id);
+  assert.equal(phone.tag, '1');
+  assert.equal(registry.get(old.token).id, old.id);
+  const returning = registry.obtain(old.token); registry.attach(returning.id);
+  assert.equal(returning.id, old.id);
+  assert.equal(returning.tag, '2');
+  assert.equal(phone.tag, '1');
+  assert.throws(() => registry.rename(returning.token, '1'), e => e.status === 409);
+  registry.detach(phone.id);
+  assert.equal(registry.rename(returning.token, '1').tag, '1');
+});
+
+test('fresh registrations reserve distinct tags until their streams attach', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'room-reserve-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let now = 1000;
+  const registry = new DeviceRegistry(directory, () => now);
+  const first = registry.obtain(), second = registry.obtain();
+  assert.equal(first.tag, '1'); assert.equal(second.tag, '2');
+  now += 15000;
+  const fresh = registry.obtain();
+  assert.equal(fresh.tag, '1');
+  assert.equal(registry.get(first.token).id, first.id);
+});
+
 test('tags survive reconnects; controllers get C tags; public files contain no credentials', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'room-tags-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
