@@ -97,7 +97,7 @@ class TransportTests(unittest.TestCase):
                 player._stop_evt.set()
                 return None
         capture = Capture()
-        with patch('audio_player.SpeakerCapture', return_value=capture) as factory, patch('audio_player.sd.OutputStream', side_effect=AssertionError('Loopback must not echo audio')):
+        with patch('audio_core.SpeakerCapture', return_value=capture) as factory, patch('audio_player.sd.OutputStream', side_effect=AssertionError('Loopback must not echo audio')):
             player._run([])
         factory.assert_called_once_with('Chosen speakers', audio_player.CHUNK)
         self.assertAlmostEqual(observed[0], 0.1, places=5)
@@ -109,7 +109,7 @@ class TransportTests(unittest.TestCase):
         player = audio_player.RealtimePlayer(states.append)
         barrier = threading.Barrier(2)
         player._start_barrier = barrier
-        with patch('audio_player.SpeakerCapture', side_effect=RuntimeError('Speaker disconnected')):
+        with patch('audio_core.SpeakerCapture', side_effect=RuntimeError('Speaker disconnected')):
             player._run([])
         self.assertTrue(barrier.broken)
         self.assertEqual(player.state, 'error')

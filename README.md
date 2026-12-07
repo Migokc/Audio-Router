@@ -1,7 +1,7 @@
 # Audio Router
 
 A Windows audio player and LAN website for synchronized colors, phone vibration,
-and controller effects. A Python desktop editor controls the room; Node.js serves
+and controller effects. A Qt Quick desktop manager with a Python engine controls the room; Node.js serves
 the website and sends live updates to connected devices.
 
 ## Setup
@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Setup.ps1
 ```
 
 Setup checks the prerequisites, creates `.venv`, installs dependencies, creates
-initial settings only if missing, validates startup, and opens the editor. It
+initial settings only if missing, validates startup, and opens the Qt manager. It
 stops at the first failed step and prints the reason. It does not install Python
 or Node.js for you. To install without opening the editor, append `-NoLaunch`.
 The execution-policy option applies only to this PowerShell process.
@@ -68,9 +68,38 @@ it as `-Port 8001`, for example. The standalone Node.js development entry point
 and network tests retain a default of `192.168.0.243:8000`, `192.168.0.0/24`;
 the editor overrides these with its detected address through environment variables.
 
+## Manager layout
+
+The manager uses PySide6/Qt Quick. Track tiles reflow into fewer columns as the
+window narrows. The tile area scrolls vertically, including at small window
+sizes and Windows display scaling. The shared transport and timeline stay at
+the bottom. Room settings open from the main **Settings** button.
+
+Each tile has a file label, **Spk**, Play/Pause/Stop, **Realtime**, and **Gain**.
+Drop an audio file onto the tile or click its file label to browse. Realtime
+keeps the selected file but disables file selection while capturing the speaker.
+File gain changes playback and analysis; realtime gain changes capture analysis.
+
+The gear opens that track’s separate, nonmodal settings window. Close and reopen
+it freely: the track, playback and saved settings remain. Only the red square
+**X** removes a track; hovering darkens the button. Track windows contain Source,
+Signals, Routing and Colors pages, with scrolling for smaller displays.
+
+Signals has independent Color/Phone/Rumble input choices and per-track tuning:
+
+- Volume: signal gain, noise floor, attack and release.
+- Bass: frequency Min/Max, signal gain, noise floor, attack and release.
+- Beat: signal gain, detection threshold, minimum hit interval and pulse decay.
+
+These analysis controls change effect signals without changing speaker loudness.
+Existing per-track routes, palettes, sources and inputs migrate automatically.
+The Qt manager additionally retains file paths, offsets, gains and track names.
+Settings stay in the same Roaming folder for the EXE and project folder for source.
+The first migration keeps the previous settings in `.pre-qt-settings.json`.
+
 ## Use
 
-- Load files into tracks and choose the speaker in **Spk 1**. **Realtime** instead
+- Load files into tracks and choose the speaker in **Spk**. **Realtime** instead
   analyzes that speaker's live output. **(analysis only)** keeps file effects
   without playing an additional audible copy.
 - **For:** chooses color, phone vibration, and controller rumble. **At:** chooses
@@ -87,7 +116,7 @@ the editor overrides these with its detected address through environment variabl
   bass tones. It is an onset detector, not instrument separation: sharp attacks
   from other instruments can also trigger it. A separate drum stem improves
   isolation. File and realtime tracks both support Beat.
-- The main tab has **Color smoothing** (0–1000 ms) and **Vibration smoothing**
+- Room settings has **Color smoothing** (0–1000 ms) and **Vibration smoothing**
   (0–500 ms). Zero responds immediately; larger values soften transitions.
   Color smoothing applies to screens, controller LEDs and relayed strips.
   Vibration smoothing applies to phone signals and controller rumble. Defaults
@@ -185,14 +214,14 @@ detects these automatically.
 .\.venv\Scripts\python.exe -m compileall -q -x '\.venv|__pycache__|build|dist' .
 node --check server.mjs
 node --check app.js
-.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals
+.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals test_manager
 npm test
 ```
 
 Desktop checks require an interactive Windows desktop:
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest -v test_gui
+.\.venv\Scripts\python.exe -m unittest -v test_gui test_qt_manager
 ```
 
 The optional hardware playback check sends silence to a real WASAPI speaker,
@@ -218,12 +247,12 @@ On Windows x64, complete source setup, then run:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build_portable.ps1
 ```
 
-The script installs pinned build tools, verifies the official Node.js download's
+The script bundles Qt and its desktop QML controls, installs pinned build tools, verifies the official Node.js download's
 SHA-256 checksum, collects redistribution notices, and creates a single EXE and
 `SHA256SUMS.txt` in `dist`. Personal settings and identities are never build inputs.
 Build dependencies are separate from normal source-install dependencies.
 
-The exact EXE can test its bundled website, MP3 decoder, GUI assets, and controller
+The exact EXE can test its bundled website, MP3 decoder, Qt Quick windows, and controller
 subprocess without changing normal settings or sending rumble/LED commands:
 
 ```powershell

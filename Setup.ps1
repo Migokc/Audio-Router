@@ -70,7 +70,7 @@ try {
     Invoke-Checked -Executable (Join-Path $PSScriptRoot 'Open Editor.cmd') -CommandArguments @('--check') -Failure 'Editor startup validation failed'
     Write-Host 'Setup complete. You can open Open Editor.cmd.' -ForegroundColor Green
     if (-not $NoLaunch) {
-        Start-Process -FilePath $venvPythonw -ArgumentList ('"' + (Join-Path $PSScriptRoot 'editor.py') + '"') -WorkingDirectory $PSScriptRoot -WindowStyle Normal
+        Start-Process -FilePath $venvPythonw -ArgumentList ('"' + (Join-Path $PSScriptRoot 'manager_launcher.py') + '"') -WorkingDirectory $PSScriptRoot -WindowStyle Normal
     }
     exit 0
 } catch {

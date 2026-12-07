@@ -13,6 +13,7 @@ __pycache__/
 .controller-devices.json*
 .tls/
 website-state.json
+.pre-qt-settings.json
 node_modules/
 .env
 .env.*

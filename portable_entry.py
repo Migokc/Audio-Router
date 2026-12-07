@@ -18,13 +18,12 @@ def smoke_test(report_path):
     import sounddevice as sd
     import hid
     import pyaudiowpatch
-    import editor
-    from audio_player import Player
+    from audio_core import Player
     from controller_support import ControllerBridge, DEFAULT_CONTROLLER
     from unittest.mock import patch
     result = {'frozen': bool(getattr(sys, 'frozen', False)), 'python': sys.version.split()[0]}
     result['settings_in_roaming'] = DATA_DIR == Path(os.environ.get('APPDATA', '')) / 'AudioRouter' if result['frozen'] else None
-    process = bridge = app = None
+    process = bridge = app = qt_bridge = engine = None
     with TemporaryDirectory(prefix='Audio Router smoke ') as directory:
         root = Path(directory)
         state = initialize_data(root)
@@ -70,23 +69,42 @@ def smoke_test(report_path):
             assert len(converted) == 480
             assert measure_features(converted, 48000)[0] > 0
             result['resampling_and_analysis'] = True
-            with patch.object(editor, 'STATE_FILE', state), patch.object(editor, 'AUDIO_FILE', root / '.audio-state.json'), patch.object(editor, 'detect_network', return_value=('127.0.0.1', '127.0.0.1/32')), patch.object(editor.AudioRoom, 'ensure_server', lambda _: None):
-                app = editor.AudioRoom()
-                app.withdraw()
-                app.update_idletasks()
-                app.tracks[0]._show_overlay()
-                app.tracks[0]._hide_overlay()
-                app.tracks[0].signal_variables['color'].set('Beat')
-                app.color_smoothing.set(0)
-                app.gain_stabilizer.set(True)
-                app.apply()
-                saved = json.loads(state.read_text(encoding='utf-8'))
-                assert saved['track_signals'][0]['color'] == 'beat'
-                assert saved['reactive']['gain_stabilizer'] and saved['reactive']['color_smoothing_ms'] == 0
-                result['track_signal_controls'] = True
-                result['tk_drag_drop_gui'] = True
-                app.close()
-                app = None
+            os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+            os.environ.setdefault('QT_QPA_FONTDIR', str(Path(os.environ['SystemRoot']) / 'Fonts'))
+            from types import SimpleNamespace
+            from PySide6.QtCore import QCoreApplication, QEvent
+            from manager_core import Manager
+            from qt_manager import create_application
+            dummy_bridge = SimpleNamespace(process=None, led_connected=False, led_indices=[], status='Smoke check', close=lambda: None)
+            dummy_catalog = SimpleNamespace(devices=[], known=[], refresh=lambda *_: False)
+            core = Manager(root / 'qt-manager', audio_devices=[], bridge=dummy_bridge, catalog=dummy_catalog,
+                network=('127.0.0.1', '127.0.0.1/32'), run_server=False, run_hardware=False)
+            app, engine, qt_bridge = create_application(core)
+            window = engine.rootObjects()[0]
+            window.setWidth(800); window.setHeight(600); app.processEvents()
+            assert window.width() == 800 and window.minimumWidth() <= 480
+            track = core.tracks[0]
+            qt_bridge._tracks[track.id].setValue('signals.color', 'beat')
+            qt_bridge.setValue('reactive.color_smoothing_ms', 0)
+            qt_bridge.setValue('reactive.gain_stabilizer', True)
+            engine.globalObject().setProperty('testUi', engine.newQObject(window))
+            engine.globalObject().setProperty('testTrack', engine.newQObject(qt_bridge._tracks[track.id]))
+            settings = engine.evaluate('testUi.openTrackSettings(testTrack)')
+            assert not settings.isError(), settings.toString()
+            settings_window = settings.toQObject()
+            settings_window.close(); app.processEvents()
+            assert not settings_window.isVisible() and core.find(track.id) is track
+            saved = json.loads(core.state_path.read_text(encoding='utf-8'))
+            assert saved['track_signals'][0]['color'] == 'beat'
+            assert saved['reactive']['gain_stabilizer'] and saved['reactive']['color_smoothing_ms'] == 0
+            result['track_signal_controls'] = True
+            result['qt_quick_manager'] = True
+            result['independent_track_settings'] = True
+            result['small_window_layout'] = True
+            qt_bridge.shutdown(); qt_bridge = None
+            window.setVisible(False)
+            engine.deleteLater(); QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            engine = None
             bridge = ControllerBridge(root / 'lighting.json')
             config = {**DEFAULT_CONTROLLER, 'rumble_enabled': True, 'led_enabled': True}
             bridge.start(config)
@@ -107,8 +125,10 @@ def smoke_test(report_path):
             result['ok'] = False
             result['error'] = repr(error)
         finally:
-            if app:
-                app.close()
+            if qt_bridge:
+                qt_bridge.shutdown()
+            if engine:
+                engine.deleteLater()
             if bridge:
                 bridge.close()
             if process:
@@ -129,19 +149,14 @@ def main():
         raise SystemExit(code)
     try:
         initialize_data()
-        import editor
-        app = editor.AudioRoom()
-        (DATA_DIR / '.editor.pid').write_text(str(os.getpid()), encoding='utf-8')
-        app.mainloop()
+        from qt_manager import main as run_manager
+        raise SystemExit(run_manager())
     except Exception:
         import traceback
-        import tkinter as tk
-        from tkinter import messagebox
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         error_file = DATA_DIR / 'startup-error.log'
         error_file.write_text(traceback.format_exc(), encoding='utf-8')
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror('Audio Router could not start', f'See the error details in:\n{error_file}')
-        root.destroy()
+        if os.name == 'nt':
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, f'See the error details in:\n{error_file}', 'Audio Router could not start', 0x10)
         raise SystemExit(1)

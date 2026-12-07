@@ -5,14 +5,14 @@ if not exist ".venv\Scripts\python.exe" goto missing_python
 if not exist ".venv\Scripts\pythonw.exe" goto missing_python
 where node >nul 2>nul
 if errorlevel 1 goto missing_node
-".venv\Scripts\python.exe" -c "import audio_player, editor, mach_led" >launcher-error.log 2>&1
+".venv\Scripts\python.exe" -c "import audio_core, qt_manager, mach_led" >launcher-error.log 2>&1
 if errorlevel 1 goto missing_dependencies
 if not exist "website-state.json" (
     copy /y "website-state.example.json" "website-state.json" >nul
     if errorlevel 1 goto missing_settings
 )
 if /i "%~1"=="--check" exit /b 0
-start "" ".venv\Scripts\pythonw.exe" "%~dp0editor.py"
+start "" ".venv\Scripts\pythonw.exe" "%~dp0manager_launcher.py"
 exit /b 0
 
 :missing_python

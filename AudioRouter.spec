@@ -7,14 +7,14 @@ datas = [(str(root / name), '.') for name in (
     'server.mjs', 'device_registry.mjs', 'index.html', 'style.css', 'app.js',
     'reactive.mjs', 'strip_relay.mjs', 'room_client.mjs', 'hosted_access.mjs', 'website-state.example.json')]
 datas += [(str(root / 'build/runtime/node.exe'), 'runtime'), (str(root / 'build/licenses'), 'licenses')]
-datas += collect_data_files('tkinterdnd2')
+datas += [(str(root / 'qml'), 'qml')]
 binaries = collect_dynamic_libs('pyaudiowpatch')
-for package in ('numpy', 'scipy', 'cffi', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'tkinterdnd2'):
+for package in ('numpy', 'scipy', 'cffi', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'PySide6-Essentials', 'PySide6-Addons', 'shiboken6'):
     datas += copy_metadata(package)
 
 a = Analysis([str(root / 'portable.py')], pathex=[str(root)], binaries=binaries,
-    datas=datas, hiddenimports=['hid', 'pyaudiowpatch', 'tkinterdnd2'],
-    excludes=['matplotlib', 'IPython', 'pytest'], noarchive=False)
+    datas=datas, hiddenimports=['hid', 'pyaudiowpatch'], hookspath=[str(root / 'build_hooks')],
+    excludes=['matplotlib', 'IPython', 'pytest', 'tkinter', 'tkinterdnd2', 'editor', 'audio_player', 'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineQuick', 'PySide6.QtWebEngineWidgets', 'PySide6.QtPdf', 'PySide6.QtPdfWidgets'], noarchive=False)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [],
     name='AudioRouter-Portable-Windows-x64', debug=False,

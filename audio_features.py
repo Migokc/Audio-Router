@@ -10,6 +10,7 @@ from signal_controls import feature_level
 class BeatDetector:
     """Adaptive positive spectral flux, emphasizing drum attack bands."""
     def __init__(self):
+        self.threshold, self.interval, self.decay = 0.015, 0.09, 0.09
         self.reset()
 
     def reset(self):
@@ -36,37 +37,37 @@ class BeatDetector:
                 if band.size:
                     onset = max(onset, float(np.sqrt(np.mean(band ** 2))) * weight)
         self.previous = spectrum
-        threshold = max(0.015, self.baseline * 1.8)
+        threshold = max(self.threshold, self.baseline * 1.8)
         self.baseline += (onset - self.baseline) * (1 - math.exp(-elapsed / 0.6))
         self.peak = max(0.04, onset, self.peak * math.exp(-elapsed / 3))
-        self.value *= math.exp(-elapsed / 0.09)
+        self.value *= math.exp(-elapsed / self.decay)
         age = now - self.last_hit
-        if onset > threshold and (age >= 0.09 or age <= 0.04):
+        if onset > threshold and (age >= self.interval or age <= min(0.04, self.interval / 2)):
             self.value = max(self.value, min(1.0, onset / self.peak))
-            if age >= 0.09:
+            if age >= self.interval:
                 self.last_hit = now
         return self.value
 
 
 @lru_cache(maxsize=32)
-def _analysis_plan(length, sample_rate):
+def _analysis_plan(length, sample_rate, bass_low=40, bass_high=180):
     window = np.hanning(length)
     frequencies = np.fft.rfftfreq(length, 1 / sample_rate)
     weights = np.full(len(frequencies), 2.0)
     weights[0] = 1
     if length % 2 == 0:
         weights[-1] = 1
-    return window, weights, (frequencies >= 40) & (frequencies <= 180), [(frequencies >= low) & (frequencies < high) for low, high in ((20, 60), (60, 250))]
+    return window, weights, (frequencies >= bass_low) & (frequencies <= bass_high), [(frequencies >= low) & (frequencies < high) for low, high in ((20, 60), (60, 250))]
 
 
-def measure_features(block, sample_rate, beat_detector=None):
+def measure_features(block, sample_rate, beat_detector=None, bass_range=(40, 180)):
     """One FFT for volume, website bass, and both controller motors."""
     samples = np.asarray(block, dtype=np.float64)
     if samples.ndim == 1:
         samples = samples[:, None]
     if len(samples) < 2 or sample_rate <= 0:
         return 0.0, 0.0, (0.0, 0.0)
-    window, weights, bass_band, motor_bands = _analysis_plan(len(samples), sample_rate)
+    window, weights, bass_band, motor_bands = _analysis_plan(len(samples), sample_rate, *bass_range)
     magnitude = np.abs(np.fft.rfft(samples * window[:, None], axis=0))
     volume = float(np.sqrt(np.mean(samples * samples)))
     power = magnitude[bass_band] ** 2
@@ -159,7 +160,8 @@ def route_levels(readings, now=None):
         for purpose, key in (('color', 'color_level'), ('vibration', 'vibration_level')):
             assigned = for_purpose(purpose)
             signals = {r.get('signals', {}).get(purpose, 'volume' if purpose == 'color' else 'bass') for r in assigned}
-            unchanged = not any(r.get('stabilized') or (purpose == 'vibration' and r.get('vibration_smoothed')) for r in assigned)
+            unchanged = not any(r.get('stabilized') or (purpose == 'vibration' and r.get('vibration_smoothed')) or
+                                r.get('signals', {}).get(purpose) in r.get('shaped_signals', []) for r in assigned)
             if len(signals) == 1 and 'beat' not in signals and unchanged:
                 # Preserve the original summed-energy response for legacy mixes.
                 result[key] = (colors if purpose == 'color' else vibration)[next(iter(signals))]

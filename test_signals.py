@@ -95,6 +95,41 @@ class SignalTests(unittest.TestCase):
         for profile in ({}, {'color': 'treble', 'vibration': 'bass', 'rumble': 'beat'}, {'color': 'volume'}):
             with self.assertRaises(ValueError): validate_signals(profile)
 
+    def test_track_tuning_applies_gain_floor_attack_and_release_to_routed_effects(self):
+        processor = TrackEffects()
+        row = self.reading(tuning={'volume': {'gain': 0.5, 'floor': 0.1, 'attack_ms': 200, 'release_ms': 400}})
+        row['signals'] = {'color': 'volume', 'vibration': 'volume', 'rumble': 'volume'}
+        first = processor.prepare(row, 1, 1)
+        target = math.sqrt((row['volume'] - 0.1) * 2) * 0.5
+        self.assertAlmostEqual(first['effect_levels']['color'], target * (1 - math.exp(-0.05 / 0.2)))
+        packet = route_levels([first], 1)
+        self.assertAlmostEqual(packet['color_level'], first['effect_levels']['color'])
+        quiet = {**row, 'volume': 0.05, 'time': 1.1}
+        tail = processor.prepare(quiet, 1.1, 1)
+        self.assertAlmostEqual(tail['effect_levels']['vibration'], first['effect_levels']['vibration'] * math.exp(-0.1 / 0.4))
+        quiet['state'] = 'paused'
+        self.assertEqual(processor.prepare(quiet, 1.2, 1)['effect_levels']['color'], 0)
+        self.assertEqual(row['volume'], 0.8)
+
+    def test_beat_threshold_interval_and_decay_change_hit_response(self):
+        silent, hit = np.zeros((513, 2)), np.ones((513, 2))
+        fast, slow, insensitive = BeatDetector(), BeatDetector(), BeatDetector()
+        slow.decay = 0.5
+        insensitive.threshold = 1
+        for detector in (fast, slow, insensitive):
+            detector.update(silent, 48000, 1024, 0)
+            detector.update(hit, 48000, 1024, 0.2)
+        self.assertGreater(fast.value, 0.5)
+        self.assertEqual(insensitive.value, 0)
+        fast.update(hit, 48000, 1024, 0.3)
+        slow.update(hit, 48000, 1024, 0.3)
+        self.assertGreater(slow.value, fast.value)
+        fast.interval = 0.5
+        fast.update(silent, 48000, 1024, 0.31)
+        before = fast.value
+        fast.update(hit, 48000, 1024, 0.4)
+        self.assertLess(fast.value, before)
+
     def test_migrated_tracks_keep_legacy_summed_energy_without_stabilization(self):
         readings = [self.reading(), self.reading()]
         legacy = route_levels([{key: value for key, value in row.items() if key != 'signals'} for row in readings], 1)

@@ -116,7 +116,7 @@ class PlaybackTests(unittest.TestCase):
             return 0, 0, (0, 0)
         barrier = threading.Barrier(2, action=ready.set)
         try:
-            with patch('audio_player.sd.query_devices', return_value={'hostapi': 2, 'max_output_channels': 2, 'default_samplerate': 48000}), patch('audio_player.sd.query_hostapis', return_value={'name': 'Windows WASAPI'}), patch('audio_player.sd.OutputStream', side_effect=Stream), patch('audio_player.measure_features', side_effect=slow_analysis):
+            with patch('audio_player.sd.query_devices', return_value={'hostapi': 2, 'max_output_channels': 2, 'default_samplerate': 48000}), patch('audio_player.sd.query_hostapis', return_value={'name': 'Windows WASAPI'}), patch('audio_player.sd.OutputStream', side_effect=Stream), patch('audio_core.measure_features', side_effect=slow_analysis):
                 for player in players:
                     player.play([74], barrier)
                 self.assertTrue(ready.wait(2), 'Tracks never became ready')

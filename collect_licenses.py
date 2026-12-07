@@ -8,11 +8,15 @@ import sys
 def main():
     destination = Path('build/licenses')
     destination.mkdir(parents=True, exist_ok=True)
-    packages = ('numpy', 'scipy', 'cffi', 'pycparser', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'tkinterdnd2', 'pydub', 'typing_extensions', 'pyinstaller')
+    packages = ('numpy', 'scipy', 'cffi', 'pycparser', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'PySide6-Essentials', 'PySide6-Addons', 'shiboken6', 'pydub', 'typing_extensions', 'pyinstaller')
     summary = ['Audio Router bundled third-party components', '',
         'These notices cover redistributed components; they do not relicense Audio Router.',
         'Python: https://www.python.org/ - PSF license; see Python-LICENSE.txt.',
         'Node.js: https://nodejs.org/ - MIT and bundled third-party licenses; see Node-LICENSE.txt.',
+        'PySide6/Qt: https://www.qt.io/qt-for-python/ - see the bundled Qt and Shiboken license notices.',
+        'Corresponding Qt/PySide sources at the versions listed below:',
+        'https://code.qt.io/cgit/pyside/pyside-setup.git/ and https://code.qt.io/cgit/qt/qtbase.git/',
+        'https://code.qt.io/cgit/qt/qtdeclarative.git/ and https://code.qt.io/cgit/qt/qtshadertools.git/',
         'SoundFile includes libsndfile (LGPL) and its codec libraries. Corresponding sources:',
         'https://github.com/libsndfile/libsndfile and https://pypi.org/project/soundfile/.',
         'The application source and build recipe allow rebuilding with modified library versions.', '']
