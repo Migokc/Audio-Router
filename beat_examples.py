@@ -1,12 +1,14 @@
 """Deterministic, generated audio for onset checks; no recordings or devices."""
 import numpy as np
+import time
 
 
 def vibrato(rate=48000, seconds=4, frequency=440):
     t = np.arange(round(rate * seconds)) / rate
     hz = frequency * 2 ** (0.7 * np.sin(2 * np.pi * 6 * t) / 12)
     phase = np.cumsum(hz) * (2 * np.pi / rate)
-    return sum(np.sin(phase * harmonic) / harmonic for harmonic in range(1, 6)) * 0.2
+    harmonics = range(1, min(5, int(rate / (2 * frequency * 1.05))) + 1)
+    return sum(np.sin(phase * harmonic) / harmonic for harmonic in harmonics) * 0.2
 
 
 def percussion(rate=48000, seconds=4, kind='kick', moments=None, backing=False):
@@ -32,3 +34,27 @@ def percussion(rate=48000, seconds=4, kind='kick', moments=None, backing=False):
     if backing:
         signal += vibrato(rate, seconds, 440) * 0.6
     return signal, np.asarray(moments)
+
+
+def detect(samples, rate=48000, frames=1024, hop=None, detector=None, timings=None):
+    """Analyze at stream timestamps, optionally timing the FFT and onset update."""
+    if detector is None:
+        from audio_features import BeatDetector
+        detector = BeatDetector()
+    hop = round(rate * 0.02) if hop is None else hop
+    window = np.hanning(frames)
+    hits, levels = [], []
+    for start in range(0, len(samples) - frames + 1, hop):
+        before = time.perf_counter()
+        block = samples[start:start + frames]
+        if block.ndim == 1:
+            block = block[:, None]
+        magnitude = np.abs(np.fft.rfft(block * window[:, None], axis=0))
+        previous = detector.last_hit
+        value = detector.update(magnitude, rate, frames, now=start / rate)
+        if timings is not None:
+            timings.append((time.perf_counter() - before) * 1000)
+        if detector.last_hit != previous:
+            hits.append(start / rate)
+        levels.append(value)
+    return np.asarray(hits), np.asarray(levels)

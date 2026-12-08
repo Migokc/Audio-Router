@@ -55,7 +55,10 @@ firewall bloquea el acceso, ejecuta `enable-lan.ps1` como administrador. Usa
   Cada efecto permite **Volume**, **Bass** o **Beat**, con ajustes por pista.
   Estos ajustes funcionan también sin activar **Custom colors**.
 - Beat detecta ataques de percusión, no separa instrumentos; una pista de batería
-  aislada mejora el resultado. El sitio muestra barras Volume, Bass y Beat.
+  aislada mejora el resultado. Usa una adaptación causal de SuperFlux para
+  reducir disparos por cambios de tono sostenidos, con umbrales por bandas.
+  Consulta [el método y sus límites](docs/beat-detection.md). El sitio muestra
+  barras Volume, Bass y Beat.
 - Elige colores de 0% y 100% generales o propios de cada pista. En Settings,
   ajusta suavizado de color/vibración y activa **Gain stabilizer** si los efectos
   se saturan. No cambia el volumen del altavoz.

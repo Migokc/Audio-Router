@@ -7,45 +7,101 @@ import numpy as np
 from signal_controls import feature_level
 
 
+@lru_cache(maxsize=32)
+def _beat_plan(frames, sample_rate):
+    """Log-frequency triangular filters, merging unresolved low-frequency bins."""
+    frequencies = np.fft.rfftfreq(frames, 1 / sample_rate)
+    high = min(16000, sample_rate / 2)
+    edges = 27.5 * 2 ** (np.arange(max(0, 24 * np.log2(high / 27.5)) + 1) / 24)
+    bins = np.unique(np.rint(edges * frames / sample_rate).astype(int))
+    bins = bins[bins < len(frequencies)]
+    indices, weights, offsets = [], [], []
+    count = 0
+    for left, center, right in zip(bins[:-2], bins[1:-1], bins[2:]):
+        positions = np.arange(left + 1, right)
+        offsets.append(count)
+        indices.extend(positions)
+        weights.extend(np.minimum((positions - left) / (center - left),
+                                  (right - positions) / (right - center)))
+        count += len(positions)
+    centers = frequencies[bins[1:-1]]
+    bands = tuple((centers >= low) & (centers < high) for low, high in
+                  ((27.5, 180), (180, 2500), (2500, 16001)))
+    return np.asarray(indices, dtype=int), np.asarray(weights), np.asarray(offsets, dtype=int), bands
+
+
 class BeatDetector:
-    """Adaptive positive spectral flux, emphasizing drum attack bands."""
+    """Causal SuperFlux-inspired drum onsets using the shared analysis FFT.
+
+    Frequency-neighborhood maxima reject moving tonal peaks. Band-local robust
+    thresholds and relative spectral contrast keep bass movement from masking
+    upper percussion. This is an onset detector, not a tempo/beat-grid tracker.
+    See docs/beat-detection.md for the adaptation and reference.
+    """
     def __init__(self):
         self.threshold, self.interval, self.decay = 0.015, 0.09, 0.09
         self.reset()
 
     def reset(self):
         self.previous = None
-        self.baseline = 0.0
-        self.peak = 0.02
+        self.signature = None
+        self.history = deque(maxlen=256)
+        self.peak = np.full(3, 0.04)
         self.value = 0.0
         self.last_time = None
         self.last_hit = -math.inf
 
     def update(self, magnitude, sample_rate, frames, now=None):
         now = time.monotonic() if now is None else now
+        signature = (sample_rate, frames)
+        if self.signature != signature:
+            self.reset()
+            self.signature = signature
         elapsed = max(0.001, min(0.2, now - self.last_time)) if self.last_time is not None else frames / sample_rate
         self.last_time = now
-        frequencies = np.fft.rfftfreq(frames, 1 / sample_rate)
+        indices, weights, offsets, bands = _beat_plan(frames, sample_rate)
         energy = np.mean(magnitude, axis=1) / max(1, frames / 2)
-        spectrum = np.log1p(energy * 50)
-        onset = 0.0
-        if self.previous is not None and self.previous.shape == spectrum.shape:
-            positive = np.maximum(0, spectrum - self.previous)
-            # A narrow sustained bass note cannot hold this signal high.
-            for low, high, weight in ((40, 180, 1.0), (180, 2500, 1.1), (2500, 10000, 0.7)):
-                band = positive[(frequencies >= low) & (frequencies < min(high, sample_rate / 2))]
-                if band.size:
-                    onset = max(onset, float(np.sqrt(np.mean(band ** 2))) * weight)
-        self.previous = spectrum
-        threshold = max(self.threshold, self.baseline * 1.8)
-        self.baseline += (onset - self.baseline) * (1 - math.exp(-elapsed / 0.6))
-        self.peak = max(0.04, onset, self.peak * math.exp(-elapsed / 3))
         self.value *= math.exp(-elapsed / self.decay)
+        if not len(offsets):
+            return self.value
+        # Pool power before compression to reduce FFT-bin scalloping. Frequency
+        # smoothing is causal: it needs no additional audio or future frame.
+        # Sparse triangular projection: each FFT bin contributes to at most two
+        # filters. Avoid a dense BLAS product and its thread-scheduling overhead.
+        filtered = np.add.reduceat((energy[indices] ** 2) * weights, offsets)
+        filtered = np.convolve(filtered, np.ones(min(3, len(filtered))), mode='same')
+        spectrum = np.log1p(np.sqrt(filtered) * 50)
+        onset = np.zeros(3)
+        contrast = np.zeros(3)
+        if self.previous is not None:
+            reference = np.maximum.reduce((self.previous,
+                np.r_[self.previous[0], self.previous[:-1]],
+                np.r_[self.previous[1:], self.previous[-1]]))
+            positive = np.maximum(0, spectrum - reference)
+            for index, band in enumerate(bands):
+                if np.any(band):
+                    onset[index] = np.sqrt(np.mean(positive[band] ** 2))
+                    contrast[index] = np.sqrt(np.mean(spectrum[band] ** 2))
+        self.previous = spectrum
+        while self.history and now - self.history[0][0] > 0.8:
+            self.history.popleft()
+        threshold = np.full(3, self.threshold)
+        if self.history:
+            history = np.array([values for _, values in self.history])
+            median = np.median(history, axis=0)
+            deviation = np.median(np.abs(history - median), axis=0)
+            threshold = np.maximum(threshold, median + 3 * deviation)
+        self.peak = np.maximum(0.04, np.maximum(onset, self.peak * math.exp(-elapsed / 3)))
+        # Small spectral ripples of a sustained tone are not new drum attacks.
+        # Heavily overlapping windows move through only part of a Hann attack.
+        overlap = min(1.0, 2 * elapsed * sample_rate / frames)
+        active = onset > np.maximum(threshold, contrast * 0.25 * overlap)
         age = now - self.last_hit
-        if onset > threshold and (age >= self.interval or age <= min(0.04, self.interval / 2)):
-            self.value = max(self.value, min(1.0, onset / self.peak))
+        if np.any(active) and (age >= self.interval or age <= min(0.04, self.interval / 2)):
+            self.value = max(self.value, float(np.max(onset[active] / self.peak[active])))
             if age >= self.interval:
                 self.last_hit = now
+        self.history.append((now, onset))
         return self.value
 
 

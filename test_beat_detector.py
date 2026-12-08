@@ -2,25 +2,7 @@
 import unittest
 import numpy as np
 from audio_features import BeatDetector
-from beat_examples import percussion, vibrato
-
-
-def detect(samples, rate=48000, frames=1024, hop=None, detector=None):
-    detector = detector or BeatDetector()
-    hop = round(rate * 0.02) if hop is None else hop
-    window = np.hanning(frames)
-    hits, levels = [], []
-    for start in range(0, len(samples) - frames + 1, hop):
-        block = samples[start:start + frames]
-        if block.ndim == 1:
-            block = block[:, None]
-        magnitude = np.abs(np.fft.rfft(block * window[:, None], axis=0))
-        previous = detector.last_hit
-        value = detector.update(magnitude, rate, frames, now=start / rate)
-        if detector.last_hit != previous:
-            hits.append(start / rate)
-        levels.append(value)
-    return np.asarray(hits), np.asarray(levels)
+from beat_examples import detect, percussion, vibrato
 
 
 class BeatDetectorTests(unittest.TestCase):
@@ -46,6 +28,50 @@ class BeatDetectorTests(unittest.TestCase):
         mono, _ = detect(samples)
         stereo, _ = detect(np.column_stack([samples, -samples]))
         np.testing.assert_array_equal(stereo, mono)
+
+    def test_different_rates_and_overlapping_windows_retain_kicks(self):
+        for rate, frames in ((11025, 1024), (22050, 2048), (44100, 1024),
+                             (48000, 512), (96000, 1024)):
+            with self.subTest(rate=rate, frames=frames):
+                samples, expected = percussion(rate=rate, seconds=3)
+                hits, _ = detect(samples, rate, frames)
+                self.assertEqual(len(hits), len(expected))
+                # File analysis starts at the beginning of its forward window.
+                self.assertTrue(np.all(hits >= expected - frames / rate))
+                self.assertTrue(np.all(hits <= expected + 0.04))
+
+    def test_fast_hats_follow_the_configured_minimum_interval(self):
+        samples, expected = percussion(seconds=3, kind='hat', moments=np.arange(0.5, 2.7, 0.08))
+        detector = BeatDetector()
+        detector.interval = 0.04
+        hits, _ = detect(samples, detector=detector)
+        self.assertEqual(len(hits), len(expected))
+        self.assertTrue(np.all(np.abs(hits - expected) < 0.04))
+
+    def test_format_change_primes_without_inventing_a_hit(self):
+        detector = BeatDetector()
+        detector.update(np.zeros((513, 1)), 48000, 1024, now=0)
+        detector.update(np.ones((513, 1)), 48000, 1024, now=0.1)
+        self.assertGreater(detector.value, 0.5)
+        self.assertEqual(detector.update(np.ones((513, 1)), 44100, 1024, now=0.2), 0)
+        self.assertEqual(detector.update(np.ones((257, 1)), 44100, 512, now=0.3), 0)
+
+    def test_silence_tiny_noise_and_short_final_block_are_safe(self):
+        samples = np.random.default_rng(729).normal(0, 0.00001, 48000)
+        hits, levels = detect(samples)
+        self.assertEqual(len(hits), 0)
+        self.assertEqual(np.max(levels), 0)
+        detector = BeatDetector()
+        for frames in (2, 3, 7, 31):
+            self.assertEqual(detector.update(np.zeros((frames // 2 + 1, 2)), 48000, frames, now=frames), 0)
+
+    def test_detection_retains_quieter_and_louder_drum_attacks(self):
+        samples, expected = percussion(kind='snare')
+        for gain in (0.1, 0.5, 1.5):
+            with self.subTest(gain=gain):
+                hits, _ = detect(samples * gain)
+                self.assertEqual(len(hits), len(expected))
+                self.assertTrue(np.all(np.abs(hits - expected) < 0.06))
 
 
 if __name__ == '__main__':

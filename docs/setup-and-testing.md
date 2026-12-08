@@ -52,7 +52,7 @@ From the repository root, after source setup:
 .\.venv\Scripts\python.exe -m compileall -q -x '\.venv|__pycache__|build|dist' .
 npm run check
 node --check app.js
-.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals test_manager
+.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals test_beat_detector test_manager
 $env:AUDIO_ROUTER_HOST = '127.0.0.1'
 $env:AUDIO_ROUTER_SUBNET = '127.0.0.0/8'
 npm test

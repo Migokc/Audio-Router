@@ -134,7 +134,10 @@ The first migration keeps the previous settings in `.pre-qt-settings.json`.
   spectral changes across low, middle and high drum bands and suppresses held
   bass tones. It is an onset detector, not instrument separation: sharp attacks
   from other instruments can also trigger it. A separate drum stem improves
-  isolation. File and realtime tracks both support Beat.
+  isolation. File and realtime tracks both support Beat. Beat uses a causal
+  SuperFlux-inspired detector with frequency-neighborhood suppression and
+  separate drum-band thresholds. See [beat detection](docs/beat-detection.md)
+  for tuning, limitations and repeatable comparison checks.
 - Room settings has **Color smoothing** (0–1000 ms) and **Vibration smoothing**
   (0–500 ms). Zero responds immediately; larger values soften transitions.
   Color smoothing applies to screens, controller LEDs and relayed strips.
@@ -257,7 +260,7 @@ detects these automatically.
 .\.venv\Scripts\python.exe -m compileall -q -x '\.venv|__pycache__|build|dist' .
 node --check server.mjs
 node --check app.js
-.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals test_manager
+.\.venv\Scripts\python.exe -m unittest -v test_setup test_portable test_audio_engine test_audio_features test_transport test_controller test_device_routing test_mach_led test_signals test_beat_detector test_manager
 npm test
 ```
 
