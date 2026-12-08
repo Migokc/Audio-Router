@@ -1,20 +1,54 @@
 # Multiplatform roadmap
 
-Ship in small steps. Keep Windows as the baseline and the browser as the first mobile client. The rows below describe implementation status and experiments, with platform support earned by running the named checks.
+Windows x64 is the distributed desktop baseline. Keep the browser as the mobile
+client and earn additional support by running the named checks on real systems.
+This is a roadmap, not a promise of untested platforms or generic hardware support.
 
-| Platform | Server | Desktop editor and file audio | Live capture | Visual client | Vibration | LEDs |
-| --- | --- | --- | --- | --- | --- | --- |
-| Windows | Node implemented, with fixed LAN defaults | Tkinter and PortAudio implemented for the Windows setup | WASAPI loopback implemented | Browser on same LAN | XInput host rumble | Machenike G5 Pro USB PC-mode HID |
-| Linux | Node candidate once bind/allowlist are configurable | Try Tkinter with native audio dependencies on one distro | Prototype a PipeWire sink monitor | Browser on same LAN | Controller adapter only if tested and needed | Verify HID permissions, identity and safe restoration before supporting |
-| macOS | Node and SSE exercised on loopback | Tk tests and analysis-only audio exercised. Speaker playback and distribution remain unverified | Prototype system-audio capture via ScreenCaptureKit with user permission | Chromium exercised on loopback | Controller adapter only if tested and needed | Verify HID discovery and compatibility on a real device |
-| Android | Keep server on a desktop host | No mobile editor | Keep capture on host. Native AudioPlaybackCapture is an optional experiment with policy and consent limits | Try Chrome on a physical phone | Browser vibration is conditional. Explore native only for requirements the physical web test misses | Keep on host. Evaluate a separate, named hardware protocol if requested |
-| iOS | Keep server on a desktop host | No mobile editor | Keep capture on host. Evaluate ReplayKit's available sources only for a separate capture requirement | Try Safari on a physical iPhone | No `navigator.vibrate` in Safari on iOS. Prototype foreground Core Haptics if needed | Keep on host. Evaluate a separate, named hardware protocol if requested |
+## Implemented baseline
+
+| Component | Status |
+| --- | --- |
+| Windows desktop | Qt Quick manager, callback-mixed file audio, WASAPI loopback, automatic LAN configuration and portable EXE. |
+| Browser room | LAN HTTP visuals, Volume/Bass/Beat meters, persistent tags, per-track routing and vibration where the browser supports it and the user opts in. |
+| Controllers | Windows XInput rumble; Machenike G5 Pro USB PC mode and 2.4 GHz dongle LEDs. Separate worker paths and controller groups. |
+| Android LED relay | The hosted HTTPS interface in Android Chrome forwards colors over the tested BJ_LED_M BLE protocol. Phone and strip remain independently routed devices. Wi-Fi pulse and song tests worked with a physical strip; this is not a compatibility list for other phones or strips. |
+| Linux/macOS desktop | Not validated for the current Qt manager, pinned Windows dependencies or distributed packaging. Historical macOS Tk/loopback checks are recorded in [maintainer notes](maintainer-notes.md#historical-contributor-verification). |
+| iOS | No validated device/browser pair or native client is claimed. Gate optional vibration and Bluetooth controls by capabilities, then verify physical behavior. |
 
 ## Acceptance by phase
 
-1. **Windows reference.** Run the documented Windows x64 quickstart on a second network and put two browsers on the same room. Check file playback, loopback, safe stop, reconnect, XInput rumble and the named Machenike controller. Record OS, browser and hardware versions. Run tests on loopback after the network config work.
-2. **Linux and macOS file mode.** Install `requirements.txt` with native Tkinter and available audio dependencies. Test file playback, analysis-only, pause/seek, two tracks on one output and no-output errors. Gate unsupported capture and controllers in the UI before advertising the platforms. Put packaging after a repeatable source install.
-3. **Mobile browser first.** On physical Android and iOS devices, test tag persistence, color and volume follow, reconnect after network loss, and return from background. On Android, test vibration opt-in against actual hardware and browser settings. Publish the observed device/browser pairs.
-4. **PWA if installation matters.** For a Chromium install flow on phones, prototype a manifest and trusted HTTPS for the LAN origin. The checkout currently serves HTTP and its device-write origin check expects HTTP. On recent iOS versions, test Add to Home Screen separately from a packaged/installable Chromium experience. Add offline app-shell caching only if there is value to an offline landing screen. Keep live-state endpoints out of caches. [MDN installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable) · [WebKit Home Screen behavior](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)
-5. **Native only for a measured gap.** The current foreground web client can render colors on mobile and can request vibration where the browser exposes it. A PWA adds an entry point, but does not grant iOS Safari the vibration API or make background real-time delivery dependable. If iPhone haptics are essential, prototype a small native viewer consuming the existing event contract and handle LAN permissions and interruption explicitly. For Android, stay with the browser if foreground vibration works on the target hardware. Native Android is an option for control of the device haptic engine. Background use needs a separate lifecycle and power test on either platform. [MDN vibration](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/vibrate) · [Browser support](https://web-platform-dx.github.io/web-features-explorer/features/vibration/) · [Apple Core Haptics](https://developer.apple.com/documentation/corehaptics) · [Apple LAN privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [Android VibratorManager](https://developer.android.com/reference/android/os/VibratorManager)
-6. **Capture and LEDs on demand.** Preserve the Windows WASAPI path and bring one desktop capture backend at a time. Require a known output source, permission-denial feedback, recovery after device removal and an audio-file fallback. Keep LED changes on the host until a specific external controller and protocol are chosen. A web install does not make host USB lighting portable. [WASAPI](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) · [PipeWire loopback](https://pipewire.pages.freedesktop.org/pipewire/page_module_loopback.html) · [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) · [Android playback capture](https://developer.android.com/media/platform/av-capture) · [Apple ReplayKit](https://developer.apple.com/documentation/replaykit)
+1. **Preserve Windows behavior.** Use source setup and the portable EXE on a second
+   network. Verify file playback, realtime, pause/seek, shared outputs, no-output
+   errors, reconnect and safe stop. Check USB and dongle LEDs separately from
+   XInput rumble. Run fake-device and loopback tests before physical checks.
+2. **Validate another desktop in file mode.** Choose one Linux distribution or
+   macOS version. Resolve native Qt/audio dependencies without applying the
+   Windows lock blindly. Test the current Qt launcher, file playback, analysis
+   only, two tracks on one output and device removal. Disable unsupported capture
+   and hardware controls before claiming support; package only after source works.
+3. **Broaden physical mobile coverage.** Test browser tag reuse, all three meters,
+   routing, Wi-Fi interruption and foreground recovery. On Android, test vibration
+   opt-in and the existing strip relay including Bluetooth denial/disconnect.
+   Record OS/browser/device versions. Test iPhone visuals independently; do not
+   assume Chromium desktop or Android results transfer to iOS.
+4. **PWA only if installation is useful.** A hosted HTTPS interface already exists;
+   preserve its direct LAN access and scoped connection flow. An install manifest
+   or offline landing screen is optional. Keep live state and credentials out of
+   service-worker caches. Installation does not grant unsupported APIs or reliable
+   background effect delivery. See [MDN installability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+5. **Native only for a measured gap.** Measure missed requirements on the target
+   phone before adding a second client. Investigate native haptics and LAN
+   permissions only if browser capabilities cannot meet that requirement. Test
+   foreground interruptions, power use and background lifecycle separately.
+6. **Capture and hardware on demand.** Preserve WASAPI while adding one tested
+   capture backend at a time. Candidate references are
+   [PipeWire loopback](https://pipewire.pages.freedesktop.org/pipewire/page_module_loopback.html)
+   and [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos).
+   For another strip, first establish its exact BLE service/characteristic and
+   safe packets on physical hardware; reuse the existing phone relay only after
+   verifying protocol compatibility. A browser install does not make host USB
+   lighting portable. See [Chrome Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth).
+
+Each additional backend needs permission-denial feedback, recovery after device
+removal, an audio-file fallback and a repeatable physical acceptance procedure.
+Do not replace tested Windows paths merely to make the module layout look portable.

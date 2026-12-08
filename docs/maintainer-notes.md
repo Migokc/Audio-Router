@@ -1,50 +1,57 @@
 # Maintainer notes
 
-Review baseline [`df48e77`](https://github.com/Migokc/Audio-Router/tree/df48e77bd65f319b75587bae6ac906086f2ff3a5) (2026-12-07). The first follow-up worth doing is making setup and integration tests work on a new network. The existing split between playback, routing and outputs is a useful starting point.
+The contributor's architecture audit examined
+[`df48e77`](https://github.com/Migokc/Audio-Router/tree/df48e77bd65f319b75587bae6ac906086f2ff3a5),
+an older `main`. This integration reconciles those findings with the released
+[v0.3.0 source](https://github.com/Migokc/Audio-Router/tree/v0.3.0). Do not use the
+historical audit as a description of the current manager or as hardware sign-off.
 
-## Repository audit
+## Findings reconciled with the release
 
-| Priority | Observation |
+| Original observation | Released behavior and remaining work |
 | --- | --- |
-| High | [`server.mjs`](../server.mjs#L8), [`editor.py`](../editor.py#L28) and [`enable-lan.ps1`](../enable-lan.ps1) encode the original network. Two Node integration tests try to bind the original address. This is a reproducible installation barrier. |
-| High before wider distribution | The public repository has no license on `main`. [`controller_support.py`](../controller_support.py#L1) mentions adapted lighting and rumble logic. Confirm upstream provenance and notices before choosing a project license. |
-| High if expanding network scope | [`server.mjs`](../server.mjs#L191) gates requests by subnet and checks the origin of device writes. The per-device cookie identifies a browser. Viewers on the allowed subnet can read room state and tags over plain HTTP. Keep it on a trusted LAN. |
-| Medium | Gitleaks reported zero findings across 24 commits reachable from local branches, remote-tracking branches and tags. The source/history review found local network and installation details and Git author metadata worth reviewing before broader promotion. No credentials, media, device state or binaries are tracked on current `main`. [`.gitignore`](../.gitignore) already covers the primary runtime state, logs, local audio and vendor binaries. |
-| Medium | GitHub reports a Pages deployment from `gh-pages`. `main` has no tracked test workflow. A successful Pages deployment covers publishing, while app tests remain a local step. |
-| Cleanup | [`controller_support.py`](../controller_support.py#L94) retains a vendor DLL driver referenced by tests. The worker uses per-device HID via [`mach_led.py`](../mach_led.py). Verify other uses before removing the legacy driver. The package metadata and some labels still say “Hello World.” Renaming those or rearranging modules is optional polish. |
+| Setup requires editing IP constants and test fixtures | [`app_runtime.py`](../app_runtime.py) discovers the adapter; [`manager_core.py`](../manager_core.py) passes one host/subnet configuration to Node. [`enable-lan.ps1`](../enable-lan.ps1) discovers its firewall scope. Standalone server/tests accept environment overrides; use the [loopback profile](setup-and-testing.md#configure-the-local-network). |
+| Tk editor owns analysis, routing, persistence and UI | [`qt_manager.py`](../qt_manager.py) and [`qml`](../qml) provide the active UI over [`manager_core.py`](../manager_core.py). [`audio_core.py`](../audio_core.py), [`device_routing.py`](../device_routing.py) and [`signal_controls.py`](../signal_controls.py) own track audio and effect calculations. Legacy Tk entry points remain but are not the normal launcher. |
+| A slow controller lighting call could delay motors | [`controller_support.py`](../controller_support.py) uses separate rumble and LED workers. [`mach_led.py`](../mach_led.py) supports the named USB and dongle interfaces. Keep per-controller routing and safe stop as regression targets. |
+| Mobile and BLE are future experiments | Android Chrome can relay the tested BJ_LED_M protocol. [`strip_relay.mjs`](../strip_relay.mjs), [`device_registry.mjs`](../device_registry.mjs) and [`room_client.mjs`](../room_client.mjs) preserve separate phone/strip identities. The hosted HTTPS interface is functional and has Volume/Bass/Beat meters. This does not establish iOS or generic-strip support. |
+| Tests assume the original network | Subnet fixtures derive from environment configuration. Socket tests run with a loopback host/subnet without editing source. A tracked app-test workflow is still a candidate; a Pages deployment does not validate audio or hardware. |
 
-## Verification in this review
+## Remaining review candidates
 
-- Windows x64 wheels resolved for all 11 entries in the Python 3.12 lock. The Windows install, WASAPI, XInput, physical-device vibration and LEDs remain unverified on hardware.
-- Node 24 syntax checks passed. With the original bind, seven Node tests passed and two hit `EADDRNOTAVAIL`. All nine passed in a temporary IPv4 loopback copy with matching subnet test fixtures.
-- On macOS with Python 3.11, Tk and macOS-compatible dependencies, 35 of 36 Python checks passed. The Windows COM case failed because `ctypes.WinDLL` is unavailable. All five GUI tests passed. This setup differs from the Windows Python lock.
-- Playwright captured the browser on loopback from a generated WAV in the running editor's analysis-only mode. It verified registration, tag saving, live meter and color changes, and return to idle. The companion documentation draft uses the clip to show the visual path. For a physical demo, place a video at the same point and film two devices with the host audio audible and each hardware effect identified.
+These are proposals for focused follow-ups, not changes made by this integration.
 
-## Design review
+| Area | Evidence and next useful check |
+| --- | --- |
+| Packet/default compatibility | Python publishes atomic room/audio JSON and Node validates a browser projection. Share representative fixtures if a second publisher or incompatible packet change is introduced. Preserve defaults and device identity migration. |
+| Timing and recovery | The callback mixer, analysis, worker queues, SSE and browser rendering have different schedules. Measure a synthetic cue and missed deadlines before adding timestamps or buffering. Verify Node exit/restart, stale signal expiry and reconnect after network loss. |
+| Test automation | Add a focused Windows test workflow when agreed by the maintainer. Separate fake-device checks, interactive Qt checks and physical WASAPI/XInput/HID/BLE acceptance; passing one layer does not prove another. |
+| Additional platforms | The current dependency lock and distributed EXE target Windows x64. Validate a source install and file playback on one other OS before advertising it. See the [platform roadmap](multiplatform-roadmap.md). |
+| Legacy code and labels | A vendor-DLL lighting adapter and legacy Tk interfaces remain referenced by tests. Verify callers before removing them. `package.json` still uses the early `lan-hello-world` package name; a rename is independent polish. |
+| Project metadata | No project license file is present at this baseline. Choosing one and reviewing adapted-code provenance are maintainer decisions. Bundled third-party notices are handled by [`collect_licenses.py`](../collect_licenses.py). No license or GitHub About/topics changes are made here. |
 
-Each row is a candidate for a separate, focused change once the trigger applies.
+The LAN room uses plain HTTP and permits readers in the configured subnet. The
+hosted interface uses scoped, single-use connection links and per-device access;
+it does not make the PC server a public service. Keep state, registries, logs,
+certificates and connection credentials out of source and static deployments.
 
-| Area and evidence | Why it matters and when to act | Smallest change and trade-off |
-| --- | --- | --- |
-| Responsibilities and cohesion. [`AudioRoom.tick_audio`](../editor.py#L376) reads player meters, routes effects, smooths output, writes state and updates Tk. [`route_device`](../device_routing.py#L24) already owns per-device calculations. | A change to routing can require spinning up the editor to test the combined behavior. Act when a second UI or output needs the same calculation. | Compose the existing pure routing functions in a small function that returns packets, keeping Tk scheduling and file writes in the editor. It adds one boundary to navigate and keeps changes to routing testable without Tk. |
-| Interfaces and state. [`save_state`](../editor.py#L45) persists editor settings, [`validateState`](../server.mjs#L18) projects the browser subset and [`app.js`](../app.js#L105) consumes it. The editor publishes JSON by atomic replacement with a retry for Windows sharing conflicts. | Optional fields and defaults can drift across Python and JS despite atomic writes. Act before adding a second publisher or changing the packet format. | Share representative settings/audio JSON fixtures between Python and Node tests and name the file owner for each state file. Keep defaults compatible. A schema version is extra work worth adding only for an incompatible change. |
-| Concurrency and timing. [`_play_all`](../audio_player.py#L1194) uses a start barrier, [`Output.callback`](../audio_engine.py#L100) mixes per output and [`tick_audio`](../editor.py#L427) publishes on a Tk timer. The server and browser add their own buffering and smoothing. | The start barrier coordinates readiness. Speaker clocks and browser schedules can still differ. Act when a repeatable demo shows drift or a use case requires a timing tolerance. | Measure the same short synthetic cue from playback through the browser, then inspect missed deadlines and effect lag. Add presentation timestamps or clock alignment only if measurements justify them. Buffering to tighten alignment can add perceived latency. |
-| Errors and disconnects. [`server.mjs`](../server.mjs#L179) silences stale levels, [`app.js`](../app.js#L95) marks reconnecting and [`controller_support.py`](../controller_support.py#L299) expires stale control packets. [`editor.py`](../editor.py#L438) starts Node and records its PID. | Clients already fail to idle in several cases. Recovery after Node exits or the host changes address is harder to diagnose. Act if users routinely restart the editor or see stale “live” status. | Verify kill/restart and reconnect in a loopback test, then give the editor a clear connection status and an explicit retry. Decide whether the server is editor-owned or intentionally outlives it. Automatic restarts add lifecycle and conflict handling. |
-| Network configuration. The host, URL and firewall are configured independently in [`server.mjs`](../server.mjs#L8), [`editor.py`](../editor.py#L28) and [`enable-lan.ps1`](../enable-lan.ps1). | New contributors hit bind errors and can easily edit one file without the others. Act before inviting users outside the original setup. | Supply one validated network config for the editor and Node, with explicit LAN opt-in and matching firewall instructions. Support loopback with an ephemeral port in tests. The config adds startup validation and one migration path for existing users. |
-| OS and hardware boundaries. [`speaker_capture.py`](../speaker_capture.py#L27) uses WASAPI via PyAudioWPatch. [`audio_engine.py`](../audio_engine.py#L18) gates COM by OS. [`XInputDriver`](../controller_support.py#L70) and [`container_id`](../mach_led.py#L20) call Windows APIs. | File processing can be exercised independently of Windows hardware. Adding a second capture backend or controller family creates a reason to name the common operations. | Keep the existing worker and fake outputs. Define a small capture interface when a second source works, and model rumble and lighting as separate capabilities. Each extra backend needs device discovery, permission handling and real-device tests. |
-| Test strategy and extensibility. [`server.test.mjs`](../server.test.mjs#L79) binds the fixed LAN address. [`test_audio_engine.py`](../test_audio_engine.py#L18) exercises Windows COM. [`test_mach_led.py`](../test_mach_led.py) already injects fake HID devices. | Fast tests should run on unrelated hardware and networks. Act in the same PR as the network fix, before expanding platform claims. | Put pure tests and loopback integration in CI. Mark Windows COM and GUI cases for suitable runners, and keep a manual hardware procedure. An OS matrix costs runner time and proves only the cases it exercises. |
+## Historical contributor verification
 
-## Suggested follow-up PRs
+The following was reported by the contributor for `df48e77`, rather than rerun
+as evidence of v0.3.0 compatibility:
 
-1. **Network setup and portable tests.** Centralize explicit bind/allowlist settings, provide a loopback profile and run socket tests and Windows-only checks in suitable environments.
-2. **Desktop file playback on another OS.** Validate the existing mixer and editor on one Linux distribution, then macOS. Address concrete packaging or UX defects before restructuring the source tree.
-3. **Capture and hardware.** Add each OS capture adapter and each supported hardware capability in a separate PR once a real device is available. Keep the current Windows behavior as a regression target.
+- Windows x64 wheels resolved for all 11 entries in the older Python 3.12 lock;
+  physical Windows audio, controllers and phone vibration were not tested there.
+- Node 24 syntax checks passed; seven tests passed and two failed with
+  `EADDRNOTAVAIL`. A temporary loopback copy with adjusted fixtures passed nine.
+- A different macOS/Python 3.11 dependency setup passed 35 of 36 Python checks and
+  five Tk GUI checks. The Windows COM case failed due to missing `ctypes.WinDLL`.
+  This is not support for the current Qt manager, lock or speaker playback.
+- Playwright exercised browser registration, tag saving, generated-WAV
+  analysis-only colors/meters and return to idle. The GIF in the READMEs is from
+  that run, not a physical haptics or synchronized multi-device recording.
+- A Gitleaks scan reported zero findings across 24 commits available in that
+  checkout. That historical result does not cover later commits or local files.
 
-## Licensing and GitHub About
-
-- **About.** “Route audio from a Windows host into live colors, browser haptics, and controller effects across your local network.”
-- **Topics.** `audio-reactive`, `audio-visualizer`, `haptics`, `local-network`, `server-sent-events`, `wasapi`, `xinput`, `tkinter`.
-- **Website.** The reachable [GitHub Pages site](https://migokc.github.io/Audio-Router/) serves an older branch build. Use it in About after Migokc decides what the public demo should show and verifies it against the corresponding host version.
-- **License decision.** MIT fits permissive reuse with short notice requirements. Apache-2.0 adds explicit patent terms and additional notice requirements. GPL-3.0 is an option if Migokc wants redistributed derivatives to remain under copyleft terms. Check the provenance of adapted code and bundled artifacts first. With no license yet, GitHub visibility alone does not establish general permission to redistribute the code. [GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository) · [License comparison](https://choosealicense.com/licenses/)
-
-See the [multiplatform roadmap](multiplatform-roadmap.md) before making compatibility claims or choosing mobile app targets.
+For current verification commands and manual device acceptance, use the
+[setup and testing guide](setup-and-testing.md). Record actual versions/results
+when repeating checks; do not carry historical counts forward as a release gate.

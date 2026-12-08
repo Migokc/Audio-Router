@@ -41,7 +41,8 @@ you want to use the room. The server itself accepts only the detected LAN subnet
 
 ### Run from source
 
-Extract the downloaded ZIP first. Install **64-bit Python 3.12** with pip, venv
+Use the source archive for the release you intend to run; the default `main`
+branch may lag that release. Extract the downloaded ZIP first. Install **64-bit Python 3.12** with pip, venv
 and Tkinter (the standard Windows installation), plus **Node.js 20 or newer**
 (24 recommended). Python 3.13/3.14 alone does not satisfy this project's Python
 3.12 requirement. [Python Windows installer](https://www.python.org/downloads/release/python-31210/)

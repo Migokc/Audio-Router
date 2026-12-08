@@ -1,71 +1,71 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 740" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">Flujo de efectos de Audio Router</title>
-  <desc id="arch-desc">El editor analiza el audio y envía efectos a los navegadores por el servidor Node y a mandos por un proceso aparte.</desc>
+  <desc id="arch-desc">El editor analiza el audio y envía efectos a los navegadores por el servidor Node y a mandos por procesos separados de vibración e iluminación.</desc>
   <defs>
     <marker id="arch-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
       <path d="M1 1L7 4L1 7" fill="none" stroke="#5d6478" stroke-width="1.4"/>
     </marker>
   </defs>
   <style>
-    text { font-family: system-ui, 'Noto Sans CJK SC', sans-serif; fill: #26233d; }
+    text { font-family: 'Segoe UI', Arial, sans-serif; fill: #26233d; }
     .heading { font-size: 30px; font-weight: 700; }
     .caption, .meta { font-size: 21px; fill: #5d6478; }
-    .name { font-size: 25px; font-weight: 650; }
+    .name { font-size: 23px; font-weight: 650; }
     .box { fill: #ffffff; stroke: #c5c4d4; }
-    .focus { fill: rgba(124,92,240,0.08); stroke: #7c5cf0; stroke-width: 2; }
+    .focus { fill: #7c5cf0; fill-opacity: 0.08; stroke: #7c5cf0; stroke-width: 2; }
     .flow { fill: none; stroke: #5d6478; stroke-width: 2; marker-end: url(#arch-arrow); }
   </style>
   <rect width="560" height="740" rx="20" fill="#f7f7f9"/>
   <text class="heading" x="280" y="59" text-anchor="middle">Flujo de efectos de Audio Router</text>
   <text class="caption" x="280" y="94" text-anchor="middle">Del anfitrión a los dispositivos</text>
-  <g data-from="input" data-to="editor" data-source="../audio_player.py#L286">
+  <g data-from="input" data-to="editor" data-source="../../audio_core.py">
     <path class="flow" d="M280 218 V269"/>
     <text class="meta" x="301" y="250" text-anchor="start">Muestras de audio</text>
   </g>
-  <g data-from="editor" data-to="server" data-source="../editor.py#L434">
+  <g data-from="editor" data-to="server" data-source="../../manager_core.py">
     <path class="flow" d="M227 370 C227 398 155 408 155 443"/>
     <text class="meta" x="111" y="409" text-anchor="middle">JSON local</text>
   </g>
-  <g data-from="editor" data-to="controller" data-source="../controller_support.py#L352">
+  <g data-from="editor" data-to="controller" data-source="../../controller_support.py">
     <path class="flow" d="M333 370 C333 398 405 408 405 443"/>
     <text class="meta" x="453" y="409" text-anchor="middle">Cola</text>
   </g>
-  <g data-from="server" data-to="browser" data-source="../server.mjs#L230">
+  <g data-from="server" data-to="browser" data-source="../../server.mjs">
     <path class="flow" d="M155 543 V606"/>
     <text class="meta" x="198" y="581" text-anchor="middle">SSE</text>
   </g>
-  <g data-from="controller" data-to="hardware" data-source="../controller_support.py#L202">
+  <g data-from="controller" data-to="hardware" data-source="../../controller_support.py">
     <path class="flow" d="M405 543 V606"/>
     <text class="meta" x="461" y="581" text-anchor="middle">Efectos</text>
   </g>
-  <g data-id="input" data-source="../audio_player.py#L117 ../speaker_capture.py#L27">
+  <g data-id="input" data-source="../../audio_core.py ../../speaker_capture.py">
     <rect class="box" x="120" y="130" width="320" height="82" rx="12"/>
     <text class="name" x="280" y="165" text-anchor="middle">Entrada de audio</text>
     <text class="meta" x="280" y="193" text-anchor="middle">Archivo / WASAPI</text>
   </g>
-  <g data-id="editor" data-source="../editor.py#L376 ../audio_engine.py#L138">
+  <g data-id="editor" data-source="../../manager_core.py ../../audio_engine.py">
     <rect class="box focus" x="120" y="282" width="320" height="82" rx="12"/>
-    <text class="name" x="280" y="317" text-anchor="middle">Editor de escritorio</text>
+    <text class="name" x="280" y="317" text-anchor="middle">Administrador Qt</text>
     <text class="meta" x="280" y="345" text-anchor="middle">Análisis y ruteo</text>
   </g>
-  <g data-id="server" data-source="../server.mjs#L137 ../server.mjs#L230">
+  <g data-id="server" data-source="../../server.mjs">
     <rect class="box" x="42" y="455" width="226" height="82" rx="12"/>
     <text class="name" x="155" y="490" text-anchor="middle">Servidor Node</text>
     <text class="meta" x="155" y="518" text-anchor="middle">Archivos → SSE</text>
   </g>
-  <g data-id="controller" data-source="../controller_support.py#L273 ../mach_led.py#L129">
+  <g data-id="controller" data-source="../../controller_support.py ../../mach_led.py">
     <rect class="box" x="292" y="455" width="226" height="82" rx="12"/>
-    <text class="name" x="405" y="490" text-anchor="middle">Proceso de control</text>
-    <text class="meta" x="405" y="518" text-anchor="middle">XInput / USB HID</text>
+    <text class="name" x="405" y="490" text-anchor="middle">Procesos de control</text>
+    <text class="meta" x="405" y="518" text-anchor="middle">XInput / HID</text>
   </g>
-  <g data-id="browser" data-source="../app.js#L95 ../app.js#L121">
+  <g data-id="browser" data-source="../../app.js">
     <rect class="box" x="42" y="618" width="226" height="82" rx="12"/>
     <text class="name" x="155" y="653" text-anchor="middle">Navegadores LAN</text>
     <text class="meta" x="155" y="681" text-anchor="middle">Color / vibración</text>
   </g>
-  <g data-id="hardware" data-source="../controller_support.py#L202 ../mach_led.py#L112">
+  <g data-id="hardware" data-source="../../controller_support.py ../../mach_led.py">
     <rect class="box" x="292" y="618" width="226" height="82" rx="12"/>
     <text class="name" x="405" y="653" text-anchor="middle">Mandos</text>
-    <text class="meta" x="405" y="681" text-anchor="middle">Vibración / LEDs G5 Pro</text>
+    <text class="meta" x="405" y="681" text-anchor="middle">Vibración / LEDs G5</text>
   </g>
 </svg>
