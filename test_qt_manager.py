@@ -11,7 +11,7 @@ import soundfile as sf
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QEvent, QCoreApplication, QMimeData
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtQuick import QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QTest, QSignalSpy
 from qt_manager import create_application
 from test_manager import make_manager
 
@@ -178,6 +178,138 @@ class QtManagerTests(unittest.TestCase):
         for index in range(3):
             tabs.setProperty('currentIndex',index);self.app.processEvents()
         self.assertFalse(self.errors,self.errors)
+
+    def picker_item(self, window, name):
+        pending = [window.contentItem()]
+        while pending:
+            item = pending.pop()
+            if item.objectName() == name:
+                return item
+            pending.extend(item.childItems())
+        self.fail('Missing picker control: ' + name)
+
+    def open_color(self, window, title):
+        window.setWidth(500); window.setHeight(760)
+        self.app.processEvents()
+        button = self.picker_item(window, 'open-color-' + title)
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(button))
+        self.app.processEvents()
+        return self.picker_item(window, 'color-wheel-' + title)
+
+    def test_color_wheel_and_vertical_brightness_apply_and_cancel(self):
+        self.evaluate('testUi.openGlobalSettings()')
+        window = self.root.findChild(QQuickWindow, 'globalSettingsWindow')
+        wheel = self.open_color(window, '0% color')
+        slider = self.picker_item(window, 'color-brightness-0% color')
+        self.assertEqual(slider.property('orientation'), Qt.Vertical)
+        self.assertGreater(slider.mapToScene(QPointF()).x(), wheel.mapToScene(QPointF()).x() + wheel.width())
+        # Choosing a hue from a black starting color must become visible.
+        point = wheel.mapToScene(QPointF(wheel.width()/2 + wheel.property('radius'), wheel.height()/2))
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(round(point.x()-1), round(point.y())))
+        self.app.processEvents()
+        self.assertAlmostEqual(slider.property('value'), 1)
+        # Keyboard movement exercises Slider's user-edit path as well as HSV sync.
+        slider.forceActiveFocus()
+        for _ in range(10):
+            QTest.keyClick(window, Qt.Key_Down)
+        self.app.processEvents()
+        self.assertAlmostEqual(slider.property('value'), 0)
+        for _ in range(10):
+            QTest.keyClick(window, Qt.Key_Up)
+        self.app.processEvents()
+        red = self.picker_item(window, 'color-red-0% color')
+        self.assertGreater(red.property('value'), 250)
+        self.assertEqual(self.core.settings['background'], '#000000')
+        apply = self.picker_item(window, 'apply-color-0% color')
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(apply))
+        self.app.processEvents()
+        self.assertTrue(self.core.settings['background'].startswith('#ff'))
+        saved = self.core.settings['background']
+        wheel = self.open_color(window, '0% color')
+        wheel.forceActiveFocus(); QTest.keyClick(window, Qt.Key_Right)
+        cancel = self.picker_item(window, 'cancel-color-0% color')
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(cancel))
+        self.app.processEvents()
+        self.assertEqual(self.core.settings['background'], saved)
+        self.assertFalse(self.errors, self.errors)
+
+    def test_track_palette_uses_the_wheel_and_rgb_edits_keep_it_in_sync(self):
+        track = self.core.tracks[0]
+        original = dict(track.config['colors'])
+        room_high = self.core.settings['background_high']
+        self.bridge._tracks[track.id].setValue('colors.enabled', True)
+        window = self.track_window(track)
+        window.findChild(QObject, 'trackSettingsTabs').setProperty('currentIndex', 3)
+        wheel = self.open_color(window, '100% color')
+        red = self.picker_item(window, 'color-red-100% color')
+        previous = red.property('value')
+        red.forceActiveFocus(); QTest.keyClick(window, Qt.Key_Left)
+        self.app.processEvents()
+        self.assertEqual(red.property('value'), max(0, previous - 1))
+        slider = self.picker_item(window, 'color-brightness-100% color')
+        self.assertGreaterEqual(wheel.property('hue'), 0)
+        self.assertGreaterEqual(slider.property('value'), 0)
+        self.assertLessEqual(slider.property('value'), 1)
+        wheel.forceActiveFocus(); QTest.keyClick(window, Qt.Key_Down)
+        self.app.processEvents()
+        self.assertLess(wheel.property('saturation'), 1)
+        apply = self.picker_item(window, 'apply-color-100% color')
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(apply))
+        self.app.processEvents()
+        self.assertNotEqual(track.config['colors']['high'], original['high'])
+        self.assertEqual(track.config['colors']['low'], original['low'])
+        self.assertEqual(self.core.settings['background_high'], room_high)
+        self.assertFalse(self.errors, self.errors)
+
+    def test_picker_preserves_exact_color_and_small_windows_can_scroll_to_apply(self):
+        self.core.update_global('background_high', '#345678')
+        self.bridge.settingsChanged.emit()
+        self.evaluate('testUi.openGlobalSettings()')
+        window = self.root.findChild(QQuickWindow, 'globalSettingsWindow')
+        self.open_color(window, '100% color')
+        apply = self.picker_item(window, 'apply-color-100% color')
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(apply))
+        self.app.processEvents()
+        self.assertEqual(self.core.settings['background_high'], '#345678')
+        wheel = self.open_color(window, '100% color')
+        window.setWidth(380); window.setHeight(360)
+        self.app.processEvents()
+        popup = window.findChild(QObject, 'color-picker-100% color')
+        self.assertLessEqual(popup.property('height'), window.height() - 24)
+        self.assertGreater(wheel.height(), 100)
+        scroll = window.findChild(QObject, 'color-scroll-100% color')
+        flick = scroll.property('contentItem')
+        self.assertGreater(flick.property('contentHeight'), flick.property('height'))
+        flick.setProperty('contentY', flick.property('contentHeight') - flick.property('height'))
+        self.app.processEvents()
+        apply = self.picker_item(window, 'apply-color-100% color')
+        self.assertGreater(self.center(apply).y(), 0)
+        self.assertLess(self.center(apply).y(), window.height())
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, self.center(apply))
+        self.app.processEvents()
+        self.assertFalse(popup.property('visible'))
+        self.assertFalse(self.errors, self.errors)
+
+    def test_wheel_paints_the_hues_that_pointer_selection_uses(self):
+        self.evaluate('testUi.openGlobalSettings()')
+        window = self.root.findChild(QQuickWindow, 'globalSettingsWindow')
+        wheel = self.open_color(window, '0% color')
+        spy = QSignalSpy(window.frameSwapped)
+        window.update()
+        if not spy.count():
+            self.assertTrue(spy.wait(2000))
+        image = window.grabWindow()
+        self.assertFalse(image.isNull())
+        for dx, dy, channel in ((0.8, 0, 'red'), (-0.4, 0.693, 'green'), (-0.4, -0.693, 'blue')):
+            point = wheel.mapToScene(QPointF(wheel.width()/2 + dx*wheel.property('radius'),
+                                             wheel.height()/2 + dy*wheel.property('radius')))
+            scale = image.devicePixelRatio()
+            color = image.pixelColor(round(point.x()*scale), round(point.y()*scale))
+            values = dict(red=color.red(), green=color.green(), blue=color.blue())
+            self.assertGreater(values[channel], 230)
+            for other in values.keys() - {channel}:
+                self.assertLess(values[other], 100)
+        self.assertFalse(self.errors, self.errors)
 
 
 if __name__ == '__main__':unittest.main()

@@ -59,7 +59,9 @@ firewall bloquea el acceso, ejecuta `enable-lan.ps1` como administrador. Usa
   reducir disparos por cambios de tono sostenidos, con umbrales por bandas.
   Consulta [el método y sus límites](docs/beat-detection.md). El sitio muestra
   barras Volume, Bass y Beat.
-- Elige colores de 0% y 100% generales o propios de cada pista. En Settings,
+- Elige colores de 0% y 100% generales o propios de cada pista. Los selectores
+  incluyen rueda de tono/saturación y brillo vertical a su derecha, además de
+  RGB y HEX. Apply guarda y Cancel conserva el color anterior. En Settings,
   ajusta suavizado de color/vibración y activa **Gain stabilizer** si los efectos
   se saturan. No cambia el volumen del altavoz.
 - **Play All** y la barra temporal siguen la pista más larga. Signal offset

@@ -150,6 +150,9 @@ The first migration keeps the previous settings in `.pre-qt-settings.json`.
   tracks are combined without stacking their levels into saturation. This
   changes only effect signals, never speaker audio. It starts disabled.
 - Set the main 0% and 100% colors, or enable **Custom colors** on a track.
+  Each custom picker has a hue/saturation wheel and a vertical brightness slider
+  on its right, plus RGB sliders and hex entry. Apply saves the selection; Cancel
+  keeps the previous color. The popup scrolls on small windows.
   Multiple color tracks targeting one device blend according to signal strength.
 - Use **Play All** for synchronized file starts. The shared timeline uses the
   longest file. Tracks on one speaker share one callback mixer; analysis runs
