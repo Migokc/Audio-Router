@@ -70,7 +70,7 @@ Rectangle {
             ActionButton { text: "Stop"; Layout.fillWidth: true; onClicked: root.track.transport("stop") }
         }
         CheckBox { text: "Realtime"; checked: root.track.realtime; onToggled: root.track.setValue("realtime", checked) }
-        NumberSetting { title: "Gain"; Layout.fillWidth: true; value: root.track.gain; maximum: 1; decimals: 2; onEdited: value => root.track.setValue("gain", value) }
+        NumberSetting { objectName: "trackVolume-" + root.track.trackId; title: "Volume"; Layout.fillWidth: true; value: root.track.gain; maximum: 1; decimals: 2; onEdited: value => root.track.setValue("gain", value) }
         Item { Layout.fillHeight: true }
         Label {
             text: root.track.error || (root.track.state.toUpperCase() + "  ·  " + root.track.timeLabel)

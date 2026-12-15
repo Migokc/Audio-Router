@@ -27,9 +27,9 @@ def smoke_test(report_path):
     result['early_loading_window'] = early_loading
     if result['frozen'] and not early_loading:
         raise RuntimeError('The pre-extraction loading window did not start')
-    result['settings_in_roaming'] = DATA_DIR == Path(os.environ.get('APPDATA', '')) / 'AudioRouter' if result['frozen'] else None
+    result['settings_in_roaming'] = DATA_DIR.parent == Path(os.environ.get('APPDATA', '')) and DATA_DIR.name in ('Nexalis', 'AudioRouter') if result['frozen'] else None
     process = bridge = app = qt_bridge = engine = boot = None
-    with TemporaryDirectory(prefix='Audio Router smoke ') as directory:
+    with TemporaryDirectory(prefix='Nexalis smoke ') as directory:
         root = Path(directory)
         state = initialize_data(root)
         try:
@@ -184,5 +184,5 @@ def main():
         error_file.write_text(traceback.format_exc(), encoding='utf-8')
         if os.name == 'nt':
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, f'See the error details in:\n{error_file}', 'Audio Router could not start', 0x10)
+            ctypes.windll.user32.MessageBoxW(None, f'See the error details in:\n{error_file}', 'Nexalis could not start', 0x10)
         raise SystemExit(1)

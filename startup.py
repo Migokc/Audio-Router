@@ -20,12 +20,12 @@ def create_shell():
     global _configured
     if QGuiApplication.instance() is None and os.name == 'nt':
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Migokc.AudioRouter')
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Migokc.Nexalis')
     app = QGuiApplication.instance() or QGuiApplication(sys.argv)
-    app.setApplicationName('Audio Router')
-    app.setOrganizationName('AudioRouter')
+    app.setApplicationName('Nexalis')
+    app.setOrganizationName('Nexalis')
     app.setFont(QFont('Segoe UI', 10))
-    app.setWindowIcon(QIcon(str(ROOT / 'assets' / 'AudioRouter.ico')))
+    app.setWindowIcon(QIcon(str(ROOT / 'assets' / 'Nexalis.ico')))
     if not _configured:
         QQuickStyle.setStyle('Basic')
         QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Software)
@@ -39,7 +39,7 @@ class LoadingScreen(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._status, self._busy = 'Starting Audio Router…', True
+        self._status, self._busy = 'Starting Nexalis…', True
         self.engine = QQmlApplicationEngine(self)
         self.engine.rootContext().setContextProperty('startup', self)
         self.errors = []
@@ -107,7 +107,7 @@ class Bootstrap(QObject):
                 self.ready.emit(self.factory(self.progress.emit))
             except Exception:
                 self.failed.emit(traceback.format_exc())
-        self.worker = threading.Thread(target=work, name='AudioRouter-startup', daemon=True)
+        self.worker = threading.Thread(target=work, name='Nexalis-startup', daemon=True)
         self.worker.start()
 
     @Slot(object)

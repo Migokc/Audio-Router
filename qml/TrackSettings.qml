@@ -50,8 +50,8 @@ AppWindow {
                 }
                 CheckBox { text: "Realtime · capture Spk"; Layout.leftMargin: 12; checked: root.track.realtime; onToggled: root.track.setValue("realtime", checked) }
                 Label { text: "Realtime uses the selected speaker instead of the file. File selection and the file offset are inactive while it is on."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; wrapMode: Text.Wrap; color: "#8e8a9f" }
-                NumberSetting { Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; title: "Track gain"; value: root.track.gain; onEdited: value => root.track.setValue("gain", value) }
-                Label { text: "File gain changes playback and its analysis. Realtime gain changes the captured signal only."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; wrapMode: Text.Wrap; color: "#8e8a9f"; font.pixelSize: 11 }
+                NumberSetting { Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; objectName: "sourceVolume"; title: "Volume"; value: root.track.gain; onEdited: value => root.track.setValue("gain", value) }
+                Label { text: "Volume adjusts playback and analysis for files. In Realtime mode it only adjusts the captured signal."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; wrapMode: Text.Wrap; color: "#8e8a9f"; font.pixelSize: 11 }
                 RowLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18
                     Label { text: "File offset (ms)" }

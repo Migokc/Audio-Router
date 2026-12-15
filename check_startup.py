@@ -31,7 +31,7 @@ def measure(path, native=False, hold=0, start_delay=0):
         env = {**os.environ, 'APPDATA': str(root / 'roaming'), 'LOCALAPPDATA': str(root / 'cache'),
                'TEMP': str(temporary), 'TMP': str(temporary), 'QT_QPA_PLATFORM': 'offscreen',
                'QT_QPA_FONTDIR': str(Path(os.environ['SystemRoot']) / 'Fonts')}
-        ready = root / 'roaming' / 'AudioRouter' / '.editor.pid'
+        ready = root / 'roaming' / 'Nexalis' / '.editor.pid'
         if native: env.pop('QT_QPA_PLATFORM', None)
         if start_delay: time.sleep(start_delay)
         started = time.perf_counter()
@@ -47,7 +47,7 @@ def measure(path, native=False, hold=0, start_delay=0):
                 time.sleep(hold)
             return elapsed
         finally:
-            server_pid = root / 'roaming' / 'AudioRouter' / '.server.pid'
+            server_pid = root / 'roaming' / 'Nexalis' / '.server.pid'
             if server_pid.exists():
                 pid = int(server_pid.read_text())
                 subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True,

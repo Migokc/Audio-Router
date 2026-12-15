@@ -104,7 +104,7 @@ class StartupTests(unittest.TestCase):
         self.assertIsNone(self.boot.bridge)
 
     def test_window_and_executable_icon_contains_multiple_readable_sizes(self):
-        icon = QIcon(str(ROOT / 'assets' / 'AudioRouter.ico'))
+        icon = QIcon(str(ROOT / 'assets' / 'Nexalis.ico'))
         self.assertFalse(self.app.windowIcon().isNull())
         sizes = {size.width() for size in icon.availableSizes()}
         self.assertTrue({16, 24, 32, 48, 64, 128, 256}.issubset(sizes), sizes)

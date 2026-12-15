@@ -9,8 +9,8 @@ def main():
     destination = Path('build/licenses')
     destination.mkdir(parents=True, exist_ok=True)
     packages = ('numpy', 'scipy', 'cffi', 'pycparser', 'sounddevice', 'soundfile', 'hidapi', 'PyAudioWPatch', 'PySide6-Essentials', 'PySide6-Addons', 'shiboken6', 'pydub', 'typing_extensions', 'pyinstaller')
-    summary = ['Audio Router bundled third-party components', '',
-        'These notices cover redistributed components; they do not relicense Audio Router.',
+    summary = ['Nexalis bundled third-party components', '',
+        'These notices cover redistributed components; they do not relicense Nexalis.',
         'Python: https://www.python.org/ - PSF license; see Python-LICENSE.txt.',
         'Node.js: https://nodejs.org/ - MIT and bundled third-party licenses; see Node-LICENSE.txt.',
         'PySide6/Qt: https://www.qt.io/qt-for-python/ - see the bundled Qt and Shiboken license notices.',

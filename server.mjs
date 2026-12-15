@@ -354,7 +354,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(port, host, async () => {
     const ready = { host, port: server.address().port, subnet };
     if (process.env.AUDIO_ROUTER_DATA_DIR) writeFileSync(join(process.env.AUDIO_ROUTER_DATA_DIR, '.server-ready.json'), JSON.stringify(ready));
-    console.log(`Audio Router is available at http://${host}:${ready.port}`);
+    console.log(`Nexalis is available at http://${host}:${ready.port}`);
     console.log(`Access is limited to ${subnet}. Stop with Ctrl+C.`);
   });
 }

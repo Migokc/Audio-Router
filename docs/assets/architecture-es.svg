@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 740" role="img" aria-labelledby="arch-title arch-desc">
-  <title id="arch-title">Flujo de efectos de Audio Router</title>
+  <title id="arch-title">Flujo de efectos de Nexalis</title>
   <desc id="arch-desc">El editor analiza el audio y envía efectos a los navegadores por el servidor Node y a mandos por procesos separados de vibración e iluminación.</desc>
   <defs>
     <marker id="arch-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
@@ -16,7 +16,7 @@
     .flow { fill: none; stroke: #5d6478; stroke-width: 2; marker-end: url(#arch-arrow); }
   </style>
   <rect width="560" height="740" rx="20" fill="#f7f7f9"/>
-  <text class="heading" x="280" y="59" text-anchor="middle">Flujo de efectos de Audio Router</text>
+  <text class="heading" x="280" y="59" text-anchor="middle">Flujo de efectos de Nexalis</text>
   <text class="caption" x="280" y="94" text-anchor="middle">Del anfitrión a los dispositivos</text>
   <g data-from="input" data-to="editor" data-source="../../audio_core.py">
     <path class="flow" d="M280 218 V269"/>

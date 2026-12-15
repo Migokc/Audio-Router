@@ -26,8 +26,8 @@ These are proposals for focused follow-ups, not changes made by this integration
 | Timing and recovery | The callback mixer, analysis, worker queues, SSE and browser rendering have different schedules. Measure a synthetic cue and missed deadlines before adding timestamps or buffering. Verify Node exit/restart, stale signal expiry and reconnect after network loss. |
 | Test automation | Add a focused Windows test workflow when agreed by the maintainer. Separate fake-device checks, interactive Qt checks and physical WASAPI/XInput/HID/BLE acceptance; passing one layer does not prove another. |
 | Additional platforms | The current dependency lock and distributed EXE target Windows x64. Validate a source install and file playback on one other OS before advertising it. See the [platform roadmap](multiplatform-roadmap.md). |
-| Legacy code and labels | A vendor-DLL lighting adapter and legacy Tk interfaces remain referenced by tests. Verify callers before removing them. `package.json` still uses the early `lan-hello-world` package name; a rename is independent polish. |
-| Project metadata | No project license file is present at this baseline. Choosing one and reviewing adapted-code provenance are maintainer decisions. Bundled third-party notices are handled by [`collect_licenses.py`](../collect_licenses.py). No license or GitHub About/topics changes are made here. |
+| Legacy code and labels | A vendor-DLL lighting adapter and legacy Tk interfaces remain referenced by tests. Verify callers before removing them. |
+| Project metadata | No project license file is present at this baseline. Choosing one and reviewing adapted-code provenance are maintainer decisions. Bundled third-party notices are handled by [`collect_licenses.py`](../collect_licenses.py). |
 
 The LAN room uses plain HTTP and permits readers in the configured subnet. The
 hosted interface uses scoped, single-use connection links and per-device access;
@@ -47,8 +47,8 @@ as evidence of v0.3.0 compatibility:
   five Tk GUI checks. The Windows COM case failed due to missing `ctypes.WinDLL`.
   This is not support for the current Qt manager, lock or speaker playback.
 - Playwright exercised browser registration, tag saving, generated-WAV
-  analysis-only colors/meters and return to idle. The GIF in the READMEs is from
-  that run, not a physical haptics or synchronized multi-device recording.
+  analysis-only colors/meters and return to idle. The original browser GIF was later
+  replaced by a recording of the Nexalis manager and a loopback browser.
 - A Gitleaks scan reported zero findings across 24 commits available in that
   checkout. That historical result does not cover later commits or local files.
 

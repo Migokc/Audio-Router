@@ -1,27 +1,34 @@
-# Audio Router
+![Nexalis](docs/assets/nexalis.png)
 
-[English](README.md) · Español
+[English](README.md) · Español · [Descargar para Windows](https://github.com/Migokc/Audio-Router/releases/latest)
 
-Reproductor para Windows que convierte audio en colores, vibración de teléfonos
-y efectos de mandos en la red local. El administrador usa PySide6/Qt Quick y un
-motor Python; Node.js transmite los efectos a los navegadores.
+**Nexalis convierte tu música en colores y vibración sincronizados.** Reproduce
+un archivo o captura el audio de un altavoz en tu PC con Windows. Abre la sala
+en tu teléfono por Wi-Fi y elige qué pistas controlan cada pantalla, mando o tira LED.
+
+![Nexalis reproduce dos pistas mientras cambia el volumen general. La sala muestra el color y los medidores Volume, Bass y Beat.](docs/assets/live-room.gif)
+
+En esta grabación, el color sigue la percusión con **Beat**. La demostración
+usa dos archivos WAV generados en modo de análisis y un navegador conectado al
+servidor en la misma PC.
 
 ## Instalación en Windows
 
-Descarga **AudioRouter-Portable-Windows-x64.exe** desde
-[Releases](https://github.com/Migokc/Audio-Router/releases/latest) para Windows
-10/11 x64. No necesitas instalar Python, Node.js ni FFmpeg. La ventana de carga
-muestra el progreso mientras se prepara el administrador. La primera apertura
-puede tardar más por la preparación del runtime de Node.js.
+Descarga el EXE para Windows 10/11 x64 desde
+[Releases](https://github.com/Migokc/Audio-Router/releases/latest).
+La versión 0.4.0 todavía se llama **Audio Router**. Para probar la nueva
+interfaz de Nexalis antes de su primer lanzamiento, usa el código fuente.
 
-La configuración, identidades y registros del EXE se guardan en
-`%APPDATA%\AudioRouter` (Roaming); la caché de Node.js, en
-`%LOCALAPPDATA%\AudioRouter`. Los avisos de terceros están en la carpeta `licenses`
-de configuración. Mover o actualizar el EXE conserva los ajustes.
+El EXE incluye todo lo necesario. La primera apertura puede tardar más
+mientras se prepara la caché de Node.js. Las instalaciones nuevas guardan
+los ajustes, identidades y registros en `%APPDATA%\Nexalis` y la caché
+en `%LOCALAPPDATA%\Nexalis`. Si ya tienes una sala en `AudioRouter`,
+Nexalis conserva sus carpetas salvo que exista una configuración propia de
+Nexalis. La carpeta `licenses` incluye los avisos de terceros.
 
-Usa el archivo fuente de la versión que quieres ejecutar; `main` puede estar
-atrasado respecto al lanzamiento. Para ejecutar desde el código fuente, instala
-Python 3.12 de 64 bits con pip,
+### Ejecutar desde el código fuente
+
+En GitHub elige **Code → Download ZIP**. Instala Python 3.12 de 64 bits con pip,
 venv y Tkinter, además de Node.js 20 o superior (24 recomendado). Extrae el ZIP
 y abre PowerShell en su carpeta:
 
@@ -46,8 +53,11 @@ firewall bloquea el acceso, ejecuta `enable-lan.ps1` como administrador. Usa
 `-Port 8001` si corresponde. Reinicia la app si cambias de red.
 
 - Arrastra un archivo a una tarjeta o pulsa su nombre para elegirlo. **Spk**
-  selecciona salida; **Realtime** analiza el sonido de esa salida. **Gain**
-  ajusta la ganancia y Play/Pause/Stop controlan la pista.
+  selecciona salida; **Realtime** analiza el sonido de esa salida. **Volume**
+  ajusta el volumen por pista. En modo Realtime solo afecta al análisis de la
+  señal capturada. Play/Pause/Stop controlan la reproducción.
+- **Master volume** ajusta todas las pistas. El control de la ventana principal
+  y el de **Settings** comparten el mismo valor.
 - El engranaje abre una ventana independiente con Source, Signals, Routing y
   Colors. Cerrarla conserva la pista. Solo la **X** roja elimina la pista.
   Las tarjetas y opciones tienen desplazamiento para pantallas pequeñas.
@@ -95,18 +105,14 @@ funciona sin internet. El servidor restringe la subred; no expongas su puerto
 a internet. Consulta los detalles y limitaciones en la
 [guía de tiras LED](README.md#phone-relayed-led-strips).
 
-## Demostración y arquitectura
-
-![Sala mostrando colores y medidores de volumen y graves.](docs/assets/live-room.gif)
-
-Grabación del colaborador sobre el código anterior `df48e77`, en loopback, con un
-WAV generado y sin salida de altavoz. No demuestra hardware físico. La interfaz
-actual también incluye el medidor Beat.
+## Arquitectura
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-es-dark.svg">
   <img src="docs/assets/architecture-es.svg" alt="El administrador Qt analiza audio y envía efectos a navegadores por Node y a mandos mediante procesos separados." width="560">
 </picture>
+
+Diagrama adaptado de la [contribución de G10hdz](https://github.com/Migokc/Audio-Router/pull/1), creado con [legibify](https://github.com/G10hdz/legibify).
 
 La ruta adicional de tiras es Node → navegador del teléfono → Bluetooth. Cada
 tira mantiene su propia identidad y ruta, independiente del teléfono.

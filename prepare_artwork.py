@@ -44,7 +44,7 @@ def prepare(icon_path, wheel_path, destination=Path(__file__).parent / 'assets')
         entries.append(struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32, len(encoded), offset))
         images.append(encoded)
         offset += len(encoded)
-    (destination / 'AudioRouter.ico').write_bytes(struct.pack('<HHH', 0, 1, len(sizes)) + b''.join(entries + images))
+    (destination / 'Nexalis.ico').write_bytes(struct.pack('<HHH', 0, 1, len(sizes)) + b''.join(entries + images))
 
 
 if __name__ == '__main__':

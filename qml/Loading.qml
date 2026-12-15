@@ -6,7 +6,7 @@ Window {
     objectName: "loadingWindow"
     width: 560; height: 260
     visible: true
-    title: "Audio Router — Loading"
+    title: "Nexalis — Loading"
     readonly property bool artworkReady: logo.status === Image.Ready && wheel.status === Image.Ready
     flags: Qt.SplashScreen | Qt.FramelessWindowHint
     color: "#16161f"
@@ -27,7 +27,7 @@ Window {
         }
         Text {
             x: 226; y: 42; width: 310
-            text: "AUDIO ROUTER"
+            text: "NEXALIS"
             font.family: "Segoe UI"; font.pixelSize: 22; font.bold: true
             color: "#ddc0ff"
             horizontalAlignment: Text.AlignHCenter

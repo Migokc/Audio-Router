@@ -3,7 +3,9 @@
 For normal use, download the Windows x64 EXE from
 [Releases](https://github.com/Migokc/Audio-Router/releases/latest). No separate
 Python, Node.js or FFmpeg installation is needed. Settings live in
-`%APPDATA%\AudioRouter`; the Node runtime cache lives in `%LOCALAPPDATA%\AudioRouter`.
+`%APPDATA%\Nexalis`; the Node runtime cache lives in `%LOCALAPPDATA%\Nexalis`.
+
+Existing installations keep their original `AudioRouter` folders when upgrading.
 
 For source development, use 64-bit Python 3.12 with pip, venv and Tkinter from the
 standard Windows installer, plus Node.js 20+ (24 recommended). Extract the source
@@ -99,7 +101,7 @@ The longest file sets the shared timeline. Negative signal offset anticipates
 file effects; positive offset delays them. Realtime capture cannot anticipate
 samples it has not received. Check output/dropout counts when audio is uneven.
 Test color/vibration smoothing and the optional gain stabilizer separately from
-speaker gain. Under **Controller options**, verify shared and separate controller
+**Master volume** and per-track **Volume**. Under **Controller options**, verify shared and separate controller
 sets. **LED stips** controls the strip's response range independently.
 
 ## Troubleshooting

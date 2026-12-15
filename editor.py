@@ -1,4 +1,4 @@
-"""Audio Router + Live Room. Launch with Open Editor.cmd."""
+"""Nexalis + Live Room. Launch with Open Editor.cmd."""
 import json
 import math
 import os
@@ -70,7 +70,7 @@ class AudioRoom(player.App):
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         super().__init__()
         self.ready = True
-        self.title('AudioRouter — Live Room')
+        self.title('Nexalis — Live Room')
         self.geometry('1320x820')
         self.minsize(1120, 700)
         self.protocol('WM_DELETE_WINDOW', self.close)
@@ -474,7 +474,7 @@ class AudioRoom(player.App):
     def advance_server_port(self):
         port = int(self.site_url.rsplit(':', 1)[1].rstrip('/')) + 1
         if port > 8010:
-            self.status.set('Website ports 8000-8010 are in use. Close another Audio Router instance.')
+            self.status.set('Website ports 8000-8010 are in use. Close another Nexalis instance.')
             return
         self.site_url = f'http://{self.network_host}:{port}/'
         self.site_url_label.set(self.site_url)

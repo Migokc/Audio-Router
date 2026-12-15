@@ -17,7 +17,15 @@ FROZEN = bool(getattr(sys, 'frozen', False))
 
 def storage_directory(frozen, environment=None):
     environment = os.environ if environment is None else environment
-    return Path(environment.get('APPDATA', str(Path.home() / 'AppData/Roaming'))) / 'AudioRouter' if frozen else RESOURCE_DIR
+    if not frozen:
+        return RESOURCE_DIR
+    roaming = Path(environment.get('APPDATA', str(Path.home() / 'AppData/Roaming')))
+    # Keep one registry, settings file and server identity when upgrading in place.
+    legacy = roaming / 'AudioRouter'
+    current = roaming / 'Nexalis'
+    if (legacy / 'website-state.json').is_file() and not (current / 'website-state.json').is_file():
+        return legacy
+    return current
 
 
 DATA_DIR = storage_directory(FROZEN)
@@ -58,7 +66,7 @@ def node_executable(directory=DATA_DIR):
         expected = bytes.fromhex(digest)
     else:
         expected = hashlib.sha256(bundled.read_bytes()).digest()
-    cache_root = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData/Local'))) / 'AudioRouter' if Path(directory) == DATA_DIR else Path(directory)
+    cache_root = Path(os.environ.get('LOCALAPPDATA', str(Path.home() / 'AppData/Local'))) / DATA_DIR.name if Path(directory) == DATA_DIR else Path(directory)
     cached = cache_root / 'runtime' / expected.hex()[:16] / 'node.exe'
     cached.parent.mkdir(parents=True, exist_ok=True)
     if not cached.exists() or hashlib.sha256(cached.read_bytes()).digest() != expected:

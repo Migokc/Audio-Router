@@ -33,6 +33,6 @@ splash = BootSplash(root, a.binaries, a.datas)
 subprocess.run([sys.executable, str(root / 'check_boot_splash.py')], cwd=root, check=True)
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, splash, a.binaries, a.datas, splash.binaries, [],
-    name='AudioRouter-Portable-Windows-x64', debug=False,
-    icon=str(root / 'assets' / 'AudioRouter.ico'),
+    name='Nexalis-Portable-Windows-x64', debug=False,
+    icon=str(root / 'assets' / 'Nexalis.ico'),
     strip=False, upx=False, console=False, disable_windowed_traceback=False)

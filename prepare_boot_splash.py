@@ -20,7 +20,7 @@ def prepare(root=Path(__file__).parent):
     painter.drawImage(24, 36, icon)
     font = QFont('Segoe UI'); font.setPixelSize(22); font.setBold(True)
     painter.setFont(font); painter.setPen(QColor('#ddc0ff'))
-    painter.drawText(QRect(226, 42, 310, 30), Qt.AlignCenter, 'AUDIO ROUTER')
+    painter.drawText(QRect(226, 42, 310, 30), Qt.AlignCenter, 'NEXALIS')
     painter.end()
     if not background.save(str(output / 'boot-background.png')):
         raise OSError('Could not prepare loading artwork')
@@ -34,7 +34,7 @@ def prepare(root=Path(__file__).parent):
         image.save(buffer, 'PNG')
         frames.append('[image create photo -data {' + base64.b64encode(bytes(data)).decode('ascii') + '}]')
     script = '''
-wm title . "Audio Router - Loading"
+wm title . "Nexalis - Loading"
 .root.canvas itemconfigure vartext -anchor center -width 310
 .root.canvas coords vartext 381 206
 set boot_frames [list FRAMES]

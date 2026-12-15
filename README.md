@@ -1,48 +1,43 @@
-# Audio Router
+![Nexalis](docs/assets/nexalis.png)
 
-English · [Español](README.es.md)
+English · [Español](README.es.md) · [Download for Windows](https://github.com/Migokc/Audio-Router/releases/latest) · [Run from source](#run-from-source)
 
-A Windows audio player and LAN website for synchronized colors, phone vibration,
-and controller effects. A Qt Quick desktop manager with a Python engine controls the room; Node.js serves
-the website and sends live updates to connected devices.
+**Nexalis turns music into synchronized colors and vibration.** Play a file or
+capture a speaker on your Windows PC. Open the room on a phone over Wi-Fi to
+see the music, then choose which tracks drive each screen, controller or LED strip.
 
-## Browser demo
+![Nexalis playing drum and bass tracks alongside a connected browser. Master volume changes while the room pulses and the Volume, Bass and Beat meters respond.](docs/assets/live-room.gif)
 
-![Recording of a connected room changing color and showing volume and bass levels as a track plays.](docs/assets/live-room.gif)
-
-Contributor-recorded demo from the older `df48e77` source: a generated WAV was
-analyzed on loopback without speaker playback. It demonstrates browser effects;
-the current interface also has a Beat meter. It does not demonstrate physical
-phone vibration, controllers, or LED strips.
+In this recording, the drum track drives the color through **Beat**. The demo
+uses two generated WAV files in analysis-only mode and a browser connected to
+the PC over loopback.
 
 ## Setup
 
 ### Portable EXE
 
-Download **AudioRouter-Portable-Windows-x64.exe** from
-[GitHub Releases](https://github.com/Migokc/Audio-Router/releases/latest) and run it
-on Windows 10/11 x64. Python, Node.js, and FFmpeg do not need to be installed.
-An animated loading window starts during EXE extraction, before Python or Qt
-loads. The manager then opens while audio outputs and the local network finish
-loading in the background. Playback becomes available when audio discovery
-finishes; the footer shows the current stage. Unused Qt themes are omitted to
-reduce extraction work. The first launch also prepares the cached Node.js
-runtime and can take longer than later launches.
+Download the Windows x64 EXE from [GitHub Releases](https://github.com/Migokc/Audio-Router/releases/latest).
+Version 0.4.0 still carries the **Audio Router** name. To try the new Nexalis
+interface before its first release, [run from source](#run-from-source).
 
-Settings, device identities, and logs are saved in **`%APPDATA%\AudioRouter`**
-(`AppData\Roaming\AudioRouter`). Updating or moving the EXE preserves these files.
-The bundled Node.js runtime is cached in `%LOCALAPPDATA%\AudioRouter`.
-Third-party redistribution notices are available in the settings folder's
-`licenses` directory. Binaries are distributed through Releases; the source
-branch contains the app and build recipe.
+The portable app runs on Windows 10/11 x64 without a separate Python, Node.js
+or FFmpeg installation. On first launch it prepares the Node.js cache. The
+manager opens while Nexalis detects speakers and the local network. Check
+the progress in the footer.
+
+New portable installs save settings, device identities and logs under
+`%APPDATA%\Nexalis` and cache Node.js under `%LOCALAPPDATA%\Nexalis`.
+If you already have an `AudioRouter` room, Nexalis keeps using its folders
+unless you have a separate Nexalis configuration. Your settings folder
+includes third-party notices under `licenses`.
 
 If Windows asks about network access, allow access on the local network where
 you want to use the room. The server itself accepts only the detected LAN subnet.
 
 ### Run from source
 
-Use the source archive for the release you intend to run; the default `main`
-branch may lag that release. Extract the downloaded ZIP first. Install **64-bit Python 3.12** with pip, venv
+Choose **Code → Download ZIP** on the repository page and extract the ZIP.
+Install **64-bit Python 3.12** with pip, venv
 and Tkinter (the standard Windows installation), plus **Node.js 20 or newer**
 (24 recommended). Python 3.13/3.14 alone does not satisfy this project's Python
 3.12 requirement. [Python Windows installer](https://www.python.org/downloads/release/python-31210/)
@@ -92,10 +87,15 @@ window narrows. The tile area scrolls vertically, including at small window
 sizes and Windows display scaling. The shared transport and timeline stay at
 the bottom. Room settings open from the main **Settings** button.
 
-Each tile has a file label, **Spk**, Play/Pause/Stop, **Realtime**, and **Gain**.
+Each tile has a file label, **Spk**, Play/Pause/Stop, **Realtime**, and **Volume**.
 Drop an audio file onto the tile or click its file label to browse. Realtime
 keeps the selected file but disables file selection while capturing the speaker.
-File gain changes playback and analysis; realtime gain changes capture analysis.
+**Volume** controls playback and analysis for a file. In Realtime mode it adjusts
+the captured signal without changing the speaker's system volume.
+
+**Master volume** is available in the main toolbar and in **Settings**.
+Both sliders control the same value. At 0.50 master volume, a track set
+to 0.80 plays at 0.40 of its original level.
 
 The gear opens that track’s separate, nonmodal settings window. Close and reopen
 it freely: the track, playback and saved settings remain. Only the red square
@@ -204,7 +204,7 @@ or using a private browser session creates a new identity, but unused numbers
 can be reused. Bluetooth and
 local-network permissions can be changed in Chrome’s site settings.
 
-The hosted interface is available at [Audio Router](https://migokc.github.io/Audio-Router/).
+The hosted interface is available at [Nexalis](https://migokc.github.io/Audio-Router/).
 Open it through **Connect LED strip** in your local room so it receives the
 connection link for your PC. USB is not required for normal use.
 The regular HTTP room continues to work without hosting or internet access.
@@ -220,7 +220,7 @@ To prepare the static files without publishing them:
 Only the six interface assets and `.nojekyll` go into `build/hosted-ui`; no room
 settings, identities, Python code or server files are included. Publish that
 folder as a static site only after testing and approval. For a separately hosted
-copy, set `AUDIO_ROUTER_WEB_URL` before starting Audio Router. The server accepts
+copy, set `AUDIO_ROUTER_WEB_URL` before starting Nexalis. The server accepts
 cross-origin requests only from that URL’s exact HTTPS origin. An HTTP localhost
 URL is allowed for USB development previews; public HTTP origins are rejected.
 
@@ -235,6 +235,8 @@ not general compatibility with every Bluetooth strip.
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
   <img src="docs/assets/architecture.svg" alt="Audio samples pass through the Qt manager and analysis engine, then through Node to browsers or through controller workers to hardware." width="560">
 </picture>
+
+Architecture diagram adapted from [G10hdz’s contribution](https://github.com/Migokc/Audio-Router/pull/1), made with [legibify](https://github.com/G10hdz/legibify).
 
 The manager combines per-track signals and routing in
 [`manager_core.py`](manager_core.py). [`audio_core.py`](audio_core.py) handles
@@ -307,14 +309,14 @@ The exact EXE can test its bundled website, MP3 decoder, Qt Quick windows, and c
 subprocess without changing normal settings or sending rumble/LED commands:
 
 ```powershell
-.\dist\AudioRouter-Portable-Windows-x64.exe --smoke-test "$env:TEMP\AudioRouter-smoke.json"
+.\dist\Nexalis-Portable-Windows-x64.exe --smoke-test "$env:TEMP\Nexalis-smoke.json"
 ```
 
 With build dependencies installed, measure startup using disposable settings
 and check that the EXE contains the early loading window:
 
 ```powershell
-.\.venv\Scripts\python.exe check_startup.py .\dist\AudioRouter-Portable-Windows-x64.exe
+.\.venv\Scripts\python.exe check_startup.py .\dist\Nexalis-Portable-Windows-x64.exe
 ```
 
 The check opens an isolated room with no effects enabled, measures when its

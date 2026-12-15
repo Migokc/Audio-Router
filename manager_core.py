@@ -110,7 +110,7 @@ class Manager:
         self.status = self.network_error or 'Ready'
         self.on_change = lambda _kind, _track=None: None
         self.tracks = []
-        self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='AudioRouter-file')
+        self.executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix='Nexalis-file')
         self.completed = SimpleQueue()
         self.pending_loads = {}
         self.closed = False
@@ -140,7 +140,7 @@ class Manager:
             try: result, error = operation(), ''
             except Exception as exc: result, error = None, str(exc)
             if not self.closed: self.discovery_results.put((kind, result, error))
-        thread = threading.Thread(target=work, name='AudioRouter-' + kind, daemon=True)
+        thread = threading.Thread(target=work, name='Nexalis-' + kind, daemon=True)
         self.discovery_threads[kind] = thread
         thread.start()
 
@@ -380,7 +380,7 @@ class Manager:
             candidate[key] = value
         elif key == 'master_gain':
             if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
-                raise ValueError('Invalid master gain.')
+                raise ValueError('Invalid master volume.')
             candidate[key] = value
         elif len(parts) == 2 and parts[0] in ('reactive', 'controller', 'led_strip'):
             section, field = parts

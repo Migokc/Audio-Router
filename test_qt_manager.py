@@ -84,6 +84,10 @@ class QtManagerTests(unittest.TestCase):
             self.root.setWidth(width); self.root.setHeight(height); self.app.processEvents()
             self.assertEqual(self.root.width(),width)
             self.assertLessEqual(self.root.minimumWidth(),480)
+            master = self.item('masterVolumeSlider')
+            self.assertGreaterEqual(master.width(), 140)
+            self.assertGreaterEqual(master.mapToScene(QPointF()).y(), 0)
+            self.assertLessEqual(master.mapToScene(QPointF(master.width(),master.height())).x(), width)
             self.assertLessEqual(grid.property('cellWidth'),grid.property('width')+1)
             self.assertGreaterEqual(grid.property('contentHeight'),grid.property('height'))
             tiles = [item for item in self.visual_items() if item.objectName().startswith('tile-')]
@@ -91,6 +95,34 @@ class QtManagerTests(unittest.TestCase):
             for tile in tiles:
                 self.assertLessEqual(tile.property('width'),grid.property('width'))
         self.assertFalse(self.errors,self.errors)
+
+    def test_volume_controls_sync_between_windows_and_apply_once(self):
+        track = self.core.tracks[0]
+        window = self.track_window(track)
+        self.evaluate('testUi.openGlobalSettings()')
+        settings = self.root.findChild(QQuickWindow, 'globalSettingsWindow')
+        main = self.item('masterVolumeSlider')
+        other = self.picker_item(settings, 'masterVolumeSlider')
+        tile = self.item('trackVolume-' + track.id + 'Slider')
+        source = self.picker_item(window, 'sourceVolumeSlider')
+        for slider in (main, other):
+            self.assertEqual(slider.parentItem().property('title'), 'Master volume')
+        for slider in (tile, source):
+            self.assertEqual(slider.parentItem().property('title'), 'Volume')
+        for owner, slider, peer in [(self.root, main, other), (settings, other, main),
+                                    (self.root, tile, source), (window, source, tile)]:
+            owner.requestActivate()
+            self.app.processEvents()
+            before = slider.property('value')
+            slider.forceActiveFocus()
+            QTest.keyClick(owner, Qt.Key_Left)
+            self.app.processEvents()
+            self.assertAlmostEqual(slider.property('value'), before - 0.01, slider.objectName())
+            self.assertAlmostEqual(peer.property('value'), before - 0.01, slider.objectName())
+        self.assertAlmostEqual(track.file_player.volume, 0.98 * 0.98)
+        self.assertAlmostEqual(track.live_player.volume, 0.98 * 0.98)
+        self.assertAlmostEqual(self.core.tracks[1].file_player.volume, 0.98)
+        self.assertFalse(self.errors, self.errors)
 
     def test_closing_settings_preserves_track_playback_and_reopens_same_window(self):
         track = self.core.tracks[0]

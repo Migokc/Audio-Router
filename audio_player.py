@@ -190,7 +190,7 @@ class TrackRow(tk.Frame):
         vol_row = tk.Frame(self, bg=PANEL)
         vol_row.grid(row=2, column=1, columnspan=6, sticky="w", pady=(2, 0))
 
-        self.volume_label = tk.Label(vol_row, text="Vol:", font=FONT_S, bg=PANEL, fg=SUBTEXT)
+        self.volume_label = tk.Label(vol_row, text="Volume:", font=FONT_S, bg=PANEL, fg=SUBTEXT)
         self.volume_label.pack(side="left")
         self._vol_var = tk.IntVar(value=100)
         self._vol_slider = tk.Scale(
@@ -505,7 +505,7 @@ class TrackRow(tk.Frame):
         self._player = self._live_player if live else self._file_player
         self._apply_volume()
         self.btn_browse.configure(state='disabled' if live else 'normal')
-        self.volume_label.configure(text='Gain:' if live else 'Vol:')
+
         self.offset_entry.configure(state='disabled' if live else 'normal')
         self.offset_hint.configure(text='(file offset inactive)' if live else '(neg = silence pad)')
         self.btn_back.configure(state='disabled' if live else 'normal')
@@ -713,7 +713,7 @@ class ScrollableTrackList(tk.Frame):
 class App(TkinterDnD.Tk if _DND_OK else tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("AudioRouter - Dynamic Multi-Track Player")
+        self.title("Nexalis - Dynamic Multi-Track Player")
         self.configure(bg=BG)
         self.resizable(True, True)
         self.geometry("1300x520")
@@ -743,7 +743,7 @@ class App(TkinterDnD.Tk if _DND_OK else tk.Tk):
     def _build_ui(self):
         hdr = tk.Frame(self, bg=BG, pady=12, padx=18)
         hdr.pack(fill="x")
-        tk.Label(hdr, text="AUDIO ROUTER", font=("Courier New", 15, "bold"),
+        tk.Label(hdr, text="NEXALIS", font=("Courier New", 15, "bold"),
                  bg=BG, fg=ACCENT).pack(side="left")
         tk.Label(hdr, text="dynamic tracks  |  per-speaker routing  |  seek  |  offset  |  synced resume",
                  font=FONT_S, bg=BG, fg=SUBTEXT).pack(side="left", padx=10)
@@ -771,7 +771,7 @@ class App(TkinterDnD.Tk if _DND_OK else tk.Tk):
                  font=FONT_S, bg=BG, fg=SUBTEXT).pack(side="left", padx=14)
 
         # global master volume
-        tk.Label(foot, text="Master vol:", font=FONT_S,
+        tk.Label(foot, text="Master volume:", font=FONT_S,
                  bg=BG, fg=SUBTEXT).pack(side="left", padx=(18, 2))
         self._master_vol_var = tk.IntVar(value=100)
         tk.Scale(foot, from_=0, to=100, orient="horizontal",

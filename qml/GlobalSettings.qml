@@ -5,7 +5,7 @@ import QtQuick.Layouts
 AppWindow {
     id: root
     objectName: "globalSettingsWindow"
-    title: "Audio Router — Room settings"
+    title: "Nexalis — Room settings"
     width: Math.min(640, Screen.desktopAvailableWidth * 0.94)
     height: Math.min(780, Screen.desktopAvailableHeight * 0.90)
     visible: false
@@ -64,7 +64,7 @@ AppWindow {
                     SpinBox { Layout.fillWidth: true; from: -2000; to: 2000; stepSize: 10; editable: true; value: manager.settings.reactive.signal_offset_ms; onValueModified: manager.setValue("reactive.signal_offset_ms", value) }
                 }
                 Label { text: "Negative anticipates file audio; positive delays effects. The complete signal is offset before transmission. Live audio cannot anticipate future samples."; Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; color: "#8e8a9f"; wrapMode: Text.Wrap }
-                NumberSetting { Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18; title: "Master playback gain"; value: manager.settings.master_gain; onEdited: value => manager.setValue("master_gain", value) }
+                MasterVolume { Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18 }
                 RowLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 18; Layout.rightMargin: 18
                     Repeater {

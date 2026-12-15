@@ -8,7 +8,7 @@ import tkinter as tk
 
 
 def check(root=Path(__file__).parent):
-    script = root / 'build/AudioRouter/BootSplash-00_script.tcl'
+    script = root / 'build/Nexalis/BootSplash-00_script.tcl'
     image = root / 'build/boot-background.png'
     window = tk.Tk()
     window.withdraw()

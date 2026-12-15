@@ -7,7 +7,7 @@ AppWindow {
     id: root
     objectName: "managerWindow"
     visible: true
-    title: "Audio Router"
+    title: "Nexalis"
     width: Math.min(1180, Screen.desktopAvailableWidth * 0.94)
     height: Math.min(800, Screen.desktopAvailableHeight * 0.92)
     minimumWidth: 480
@@ -47,10 +47,12 @@ AppWindow {
         implicitHeight: 68
         background: Rectangle { color: "#191923"; border.color: "#2d2b3c" }
         RowLayout {
-            anchors.fill: parent; anchors.margins: 16; spacing: 10
-            Label { text: "AUDIO ROUTER"; font.pixelSize: root.width < 620 ? 14 : 18; font.bold: true; color: "#c1b8ff" }
+            anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; spacing: 10
+            Image { source: "../assets/icon.png"; sourceSize.width: 36; sourceSize.height: 36; visible: root.width >= 580 }
+            Label { text: "NEXALIS"; font.pixelSize: root.width < 620 ? 14 : 18; font.bold: true; color: "#c1b8ff" }
             Label { text: manager.tracks.length + " tracks"; visible: root.width > 640; color: "#8b879f" }
             Item { Layout.fillWidth: true }
+            MasterVolume { Layout.preferredWidth: Math.min(260, root.width * 0.36); Layout.minimumWidth: 144; Layout.rightMargin: root.width >= 640 ? 12 : 0 }
             ActionButton { text: "+ Track"; fill: "#7161d9"; hoverFill: "#8372ef"; onClicked: manager.addTrack() }
             ActionButton { text: "Settings"; onClicked: root.openGlobalSettings() }
         }

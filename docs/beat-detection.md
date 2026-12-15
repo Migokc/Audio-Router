@@ -15,7 +15,7 @@ maxima to suppress spurious onsets from moving tonal peaks. The
 [librosa demonstration](https://librosa.org/doc/latest/auto_tutorials/03-advanced/plot_superflux.html)
 illustrates that distinction from ordinary spectral flux.
 
-Audio Router adapts this principle to its existing analysis stream:
+Nexalis adapts this principle to its existing analysis stream:
 
 1. Reuse the shared Hann-window FFT. Pool power with sparse triangular filters
    spaced at 24 bands per octave, merging centers the FFT cannot resolve.

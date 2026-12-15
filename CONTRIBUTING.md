@@ -1,6 +1,6 @@
-# Contributing to Audio Router
+# Contributing to Nexalis
 
-Migokc maintains Audio Router and reviews decisions about behavior, supported
+Migokc maintains Nexalis and reviews decisions about behavior, supported
 hardware, licensing and distribution.
 
 1. Confirm the intended base with the maintainer before starting. `main` can lag

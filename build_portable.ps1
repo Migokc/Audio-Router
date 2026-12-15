@@ -33,9 +33,9 @@ try {
 } finally { $zip.Dispose() }
 & $python collect_licenses.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& $python -m PyInstaller --noconfirm --clean AudioRouter.spec
+& $python -m PyInstaller --noconfirm --clean Nexalis.spec
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$exe = Join-Path $PSScriptRoot 'dist\AudioRouter-Portable-Windows-x64.exe'
+$exe = Join-Path $PSScriptRoot 'dist\Nexalis-Portable-Windows-x64.exe'
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath (Join-Path $PSScriptRoot 'dist\SHA256SUMS.txt') -Value ($hash + '  AudioRouter-Portable-Windows-x64.exe') -Encoding ascii
+Set-Content -LiteralPath (Join-Path $PSScriptRoot 'dist\SHA256SUMS.txt') -Value ($hash + '  Nexalis-Portable-Windows-x64.exe') -Encoding ascii
 Write-Host "Built: $exe"

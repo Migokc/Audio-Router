@@ -45,8 +45,21 @@ class PortableTests(unittest.TestCase):
     def test_frozen_settings_use_roaming_and_source_settings_stay_local(self):
         with TemporaryDirectory() as directory:
             roaming = Path(directory) / 'AppData/Roaming'
-            self.assertEqual(app_runtime.storage_directory(True, {'APPDATA': str(roaming)}), roaming / 'AudioRouter')
+            self.assertEqual(app_runtime.storage_directory(True, {'APPDATA': str(roaming)}), roaming / 'Nexalis')
             self.assertEqual(app_runtime.storage_directory(False, {'APPDATA': str(roaming)}), app_runtime.RESOURCE_DIR)
+
+    def test_upgrade_reuses_existing_room_unless_nexalis_has_its_own(self):
+        with TemporaryDirectory() as directory:
+            roaming = Path(directory)
+            env = {'APPDATA': directory}
+            legacy, current = roaming / 'AudioRouter', roaming / 'Nexalis'
+            legacy.mkdir()
+            self.assertEqual(app_runtime.storage_directory(True, env), current)
+            (legacy / 'website-state.json').write_text('{}')
+            self.assertEqual(app_runtime.storage_directory(True, env), legacy)
+            current.mkdir()
+            (current / 'website-state.json').write_text('{}')
+            self.assertEqual(app_runtime.storage_directory(True, env), current)
 
     def test_mp3_load_uses_bundled_decoder_without_ffmpeg(self):
         with TemporaryDirectory() as directory:
